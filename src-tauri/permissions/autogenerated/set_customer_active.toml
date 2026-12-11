@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-customer-active"
+description = "Enables the set_customer_active command without any pre-configured scope."
+commands.allow = ["set_customer_active"]
+
+[[permission]]
+identifier = "deny-set-customer-active"
+description = "Denies the set_customer_active command without any pre-configured scope."
+commands.deny = ["set_customer_active"]

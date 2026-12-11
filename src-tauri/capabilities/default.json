@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main POS window: core APIs plus explicitly listed app commands.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "allow-get-auth-status",
+    "allow-create-initial-admin",
+    "allow-list-login-users",
+    "allow-login",
+    "allow-logout",
+    "allow-list-customers",
+    "allow-create-customer",
+    "allow-update-customer",
+    "allow-set-customer-active",
+    "allow-list-services",
+    "allow-create-service",
+    "allow-update-service",
+    "allow-set-service-active"
+  ]
+}
