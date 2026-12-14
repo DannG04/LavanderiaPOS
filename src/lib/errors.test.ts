@@ -26,6 +26,24 @@ describe("errorMessage", () => {
     expect(errorMessage(new IpcError("conflict", ""))).toBe(
       "Ya existe un registro activo con ese nombre.",
     );
+    expect(errorMessage(new IpcError("unpaid_order", ""))).toBe(
+      "Liquida el saldo pendiente antes de entregar la orden.",
+    );
+    expect(errorMessage(new IpcError("invalid_transition", ""))).toBe(
+      "No se puede cambiar la orden a ese estado.",
+    );
+    expect(errorMessage(new IpcError("payment_exceeds_balance", ""))).toBe(
+      "El pago supera el saldo pendiente de la orden.",
+    );
+    expect(errorMessage(new IpcError("hardware", ""))).toBe(
+      "No se pudo comunicar con la impresora o el cajón. Verifica la conexión y configuración.",
+    );
+    expect(errorMessage(new IpcError("cash_register_closed", ""))).toBe(
+      "Abre la caja con el fondo inicial antes de registrar pagos o movimientos.",
+    );
+    expect(errorMessage(new IpcError("cash_register_already_open", ""))).toBe(
+      "La caja ya se encuentra abierta.",
+    );
   });
 
   it("falls back to a generic message", () => {

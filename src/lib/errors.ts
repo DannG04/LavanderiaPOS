@@ -20,8 +20,20 @@ export function errorMessage(error: unknown): string {
       return "No se encontró el registro solicitado.";
     case "conflict":
       return "Ya existe un registro activo con ese nombre.";
+    case "unpaid_order":
+      return "Liquida el saldo pendiente antes de entregar la orden.";
+    case "invalid_transition":
+      return "No se puede cambiar la orden a ese estado.";
+    case "payment_exceeds_balance":
+      return "El pago supera el saldo pendiente de la orden.";
+    case "cash_register_closed":
+      return "Abre la caja con el fondo inicial antes de registrar pagos o movimientos.";
+    case "cash_register_already_open":
+      return "La caja ya se encuentra abierta.";
     case "setup_already_done":
       return "El administrador ya fue creado. Inicia sesión.";
+    case "hardware":
+      return "No se pudo comunicar con la impresora o el cajón. Verifica la conexión y configuración.";
     case "database":
     case "io":
       return "No se pudo acceder a la base de datos. Reinicia la aplicación.";

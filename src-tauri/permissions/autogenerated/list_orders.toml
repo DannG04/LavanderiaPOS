@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-orders"
+description = "Enables the list_orders command without any pre-configured scope."
+commands.allow = ["list_orders"]
+
+[[permission]]
+identifier = "deny-list-orders"
+description = "Denies the list_orders command without any pre-configured scope."
+commands.deny = ["list_orders"]

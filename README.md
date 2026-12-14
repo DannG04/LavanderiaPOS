@@ -42,17 +42,36 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-## CI / CD (GitHub Actions)
+## CI / CD y actualizaciones automáticas (GitHub Actions + Tauri Updater)
 
-- **CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** corre en cada `push` y `pull_request` a `main`. Ejecuta verificaciones del frontend en Ubuntu y `fmt` + `clippy` + `test` de Rust tanto en `windows-latest` como en `ubuntu-24.04`.
-- **CD ([.github/workflows/release.yml](.github/workflows/release.yml)):** genera instaladores de Windows (**NSIS `.exe`** y **MSI `.msi`** en español) + `SHA256SUMS.txt`.
-  - **Release por tag:** alinea la versión en `package.json`, `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json`, y sube el tag:
-    ```bash
-    git tag v0.1.0
-    git push origin v0.1.0
-    ```
-    Se creará un **Draft Release** en GitHub listo para revisar y publicar.
-  - **Compilación manual (sin release):** ejecuta `gh workflow run release.yml` para generar los instaladores como _artifacts_ descargables.
+- **CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** corre en cada `push` y `pull_request` a `main`. Verifica alineación de versiones y configuración del updater (`npm run version:check`), typecheck, ESLint, Prettier, Vitest y build del frontend en Ubuntu, más `cargo fmt`, `cargo clippy -D warnings` y `cargo test` en `windows-latest` y `ubuntu-24.04`.
+- **CD ([.github/workflows/release.yml](.github/workflows/release.yml)):** compila los instaladores de Windows (**NSIS `.exe`** y **MSI `.msi`** en español), los firma criptográficamente con `TAURI_SIGNING_PRIVATE_KEY`, genera `latest.json` + `SHA256SUMS.txt` y los publica en GitHub Releases.
+
+### Cómo sacar un release y enviarlo a los clientes
+
+**Opción 1 — Directo desde GitHub Actions (recomendada):**
+
+1. Entra a **Actions → Release Windows → Run workflow**.
+2. En **version**, escribe la nueva versión semver (ej. `0.2.0`) o déjalo vacío para publicar la versión actual del repositorio.
+3. Deja **release_mode** en `publish` (o usa `draft` para revisar antes de publicar, o `dry-run` para solo compilar artifacts sin publicar).
+4. Opcionalmente escribe **release_notes** en español (ese texto lo verá el cliente dentro de la app).
+5. Al terminar el workflow, el release queda publicado con `latest.json`. La app en el equipo del cliente detecta la actualización automáticamente al abrirse (y cada 4 horas, o desde **Configuración → Buscar actualizaciones**), descarga el paquete firmado, lo instala y reinicia conservando su base de datos SQLite.
+
+**Opción 2 — Por tag Git desde consola:**
+
+```bash
+npm run version:bump -- 0.2.0
+git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git commit -m "chore(release): bump version to v0.2.0"
+git tag -a v0.2.0 -m "Release v0.2.0"
+git push origin main v0.2.0
+```
+
+### Llave de firma del updater
+
+- La llave pública vive en `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
+- La llave privada **nunca** se sube al repositorio; vive en el secreto de GitHub Actions `TAURI_SIGNING_PRIVATE_KEY` (y opcionalmente `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` si se cifra con contraseña).
+- Guarda un respaldo seguro de tu llave privada local (`~/.tauri/lavanderia-pos.key`). Si se pierde, las instalaciones existentes no podrán verificar futuras actualizaciones.
 
 ## Documentación
 

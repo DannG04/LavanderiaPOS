@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-backup-now"
+description = "Enables the create_backup_now command without any pre-configured scope."
+commands.allow = ["create_backup_now"]
+
+[[permission]]
+identifier = "deny-create-backup-now"
+description = "Denies the create_backup_now command without any pre-configured scope."
+commands.deny = ["create_backup_now"]

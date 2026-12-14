@@ -157,6 +157,16 @@ pub fn authenticate(conn: &Connection, user_id: i64, pin: &str) -> AppResult<Use
     }
 }
 
+/// Verifies `pin` for an active administrator (e.g. supervisor overrides).
+pub fn authenticate_admin(conn: &Connection, user_id: i64, pin: &str) -> AppResult<User> {
+    let user = authenticate(conn, user_id, pin)?;
+    if user.role == Role::Admin {
+        Ok(user)
+    } else {
+        Err(AppError::Forbidden)
+    }
+}
+
 /// Locks login for `LOCKOUT` after `MAX_FAILURES` consecutive failures.
 #[derive(Debug, Default)]
 pub struct LoginThrottle {
@@ -264,6 +274,23 @@ mod tests {
     fn authenticate_with_correct_pin() {
         let (conn, admin) = conn_with_admin();
         assert_eq!(authenticate(&conn, admin.id, "1234").unwrap(), admin);
+        assert_eq!(authenticate_admin(&conn, admin.id, "1234").unwrap(), admin);
+    }
+
+    #[test]
+    fn authenticate_admin_rejects_cashier() {
+        let (conn, _) = conn_with_admin();
+        let hash = hash_pin("4321").unwrap();
+        conn.execute(
+            "INSERT INTO users (name, pin_hash, role) VALUES ('Luis', ?1, 'cashier')",
+            params![hash],
+        )
+        .unwrap();
+        let cashier_id = conn.last_insert_rowid();
+        assert!(matches!(
+            authenticate_admin(&conn, cashier_id, "4321"),
+            Err(AppError::Forbidden)
+        ));
     }
 
     #[test]

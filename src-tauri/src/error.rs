@@ -24,8 +24,20 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    #[error("order has pending balance")]
+    UnpaidOrder,
+    #[error("invalid order status transition")]
+    InvalidTransition,
+    #[error("payment exceeds pending balance")]
+    PaymentExceedsBalance,
+    #[error("cash register is closed")]
+    CashRegisterClosed,
+    #[error("cash register is already open")]
+    CashRegisterAlreadyOpen,
     #[error("initial setup already completed")]
     SetupAlreadyDone,
+    #[error("hardware error: {0}")]
+    Hardware(String),
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -42,7 +54,13 @@ impl AppError {
             Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::UnpaidOrder => "unpaid_order",
+            Self::InvalidTransition => "invalid_transition",
+            Self::PaymentExceedsBalance => "payment_exceeds_balance",
+            Self::CashRegisterClosed => "cash_register_closed",
+            Self::CashRegisterAlreadyOpen => "cash_register_already_open",
             Self::SetupAlreadyDone => "setup_already_done",
+            Self::Hardware(_) => "hardware",
             Self::Internal(_) => "internal",
         }
     }
@@ -90,5 +108,33 @@ mod tests {
         let json = serde_json::to_value(AppError::InvalidCredentials).unwrap();
         assert_eq!(json["kind"], "invalid_credentials");
         assert!(json.get("retryAfterSecs").is_none());
+    }
+
+    #[test]
+    fn serializes_order_domain_error_kinds() {
+        assert_eq!(
+            serde_json::to_value(AppError::UnpaidOrder).unwrap()["kind"],
+            "unpaid_order"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::InvalidTransition).unwrap()["kind"],
+            "invalid_transition"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::PaymentExceedsBalance).unwrap()["kind"],
+            "payment_exceeds_balance"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::Hardware("printer offline".into())).unwrap()["kind"],
+            "hardware"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::CashRegisterClosed).unwrap()["kind"],
+            "cash_register_closed"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::CashRegisterAlreadyOpen).unwrap()["kind"],
+            "cash_register_already_open"
+        );
     }
 }

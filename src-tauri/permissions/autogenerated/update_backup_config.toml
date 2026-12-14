@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-backup-config"
+description = "Enables the update_backup_config command without any pre-configured scope."
+commands.allow = ["update_backup_config"]
+
+[[permission]]
+identifier = "deny-update-backup-config"
+description = "Denies the update_backup_config command without any pre-configured scope."
+commands.deny = ["update_backup_config"]

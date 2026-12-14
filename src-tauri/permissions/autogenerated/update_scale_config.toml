@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-scale-config"
+description = "Enables the update_scale_config command without any pre-configured scope."
+commands.allow = ["update_scale_config"]
+
+[[permission]]
+identifier = "deny-update-scale-config"
+description = "Denies the update_scale_config command without any pre-configured scope."
+commands.deny = ["update_scale_config"]

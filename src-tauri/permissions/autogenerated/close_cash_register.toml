@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-cash-register"
+description = "Enables the close_cash_register command without any pre-configured scope."
+commands.allow = ["close_cash_register"]
+
+[[permission]]
+identifier = "deny-close-cash-register"
+description = "Denies the close_cash_register command without any pre-configured scope."
+commands.deny = ["close_cash_register"]

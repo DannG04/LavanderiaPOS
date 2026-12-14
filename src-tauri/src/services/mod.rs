@@ -9,7 +9,7 @@ pub const NAME_MAX_LEN: usize = 80;
 /// Upper bound ($1,000,000.00 MXN) to guard against nonsensical or overflowing prices.
 pub const MAX_PRICE_CENTS: i64 = 100_000_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PricingType {
     Kg,
@@ -17,14 +17,14 @@ pub enum PricingType {
 }
 
 impl PricingType {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Kg => "kg",
             Self::Piece => "piece",
         }
     }
 
-    fn parse(value: &str) -> AppResult<Self> {
+    pub(crate) fn parse(value: &str) -> AppResult<Self> {
         match value {
             "kg" => Ok(Self::Kg),
             "piece" => Ok(Self::Piece),

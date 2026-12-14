@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reprint-order-ticket-by-folio"
+description = "Enables the reprint_order_ticket_by_folio command without any pre-configured scope."
+commands.allow = ["reprint_order_ticket_by_folio"]
+
+[[permission]]
+identifier = "deny-reprint-order-ticket-by-folio"
+description = "Denies the reprint_order_ticket_by_folio command without any pre-configured scope."
+commands.deny = ["reprint_order_ticket_by_folio"]

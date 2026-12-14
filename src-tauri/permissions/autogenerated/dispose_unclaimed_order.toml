@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-dispose-unclaimed-order"
+description = "Enables the dispose_unclaimed_order command without any pre-configured scope."
+commands.allow = ["dispose_unclaimed_order"]
+
+[[permission]]
+identifier = "deny-dispose-unclaimed-order"
+description = "Denies the dispose_unclaimed_order command without any pre-configured scope."
+commands.deny = ["dispose_unclaimed_order"]

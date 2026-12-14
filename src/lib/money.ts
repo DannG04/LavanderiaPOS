@@ -4,11 +4,11 @@ export const MAX_PRICE_CENTS = 100_000_000;
 const AMOUNT_PATTERN = /^(\d+)(?:\.(\d{1,2}))?$/;
 
 /**
- * Parses a positive peso string (e.g. "28.5", "1,250.00", "$45") into integer
- * cents using string splitting instead of floating-point arithmetic.
- * Returns `null` if invalid, <= 0, or above `MAX_PRICE_CENTS`.
+ * Parses a non-negative peso string (e.g. "0", "0.00", "28.5", "1,250.00")
+ * into integer cents using string splitting instead of floating-point arithmetic.
+ * Returns `null` if invalid, < 0, or above `MAX_PRICE_CENTS`.
  */
-export function parsePesosToCents(raw: string): number | null {
+export function parseNonNegativePesosToCents(raw: string): number | null {
   const cleaned = raw.trim().replace(/^\$/, "").replaceAll(",", "").trim();
   const match = AMOUNT_PATTERN.exec(cleaned);
   if (!match) return null;
@@ -22,9 +22,20 @@ export function parsePesosToCents(raw: string): number | null {
   if (!Number.isSafeInteger(whole)) return null;
 
   const total = whole * 100 + centsPart;
-  if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_PRICE_CENTS) {
+  if (!Number.isSafeInteger(total) || total < 0 || total > MAX_PRICE_CENTS) {
     return null;
   }
+  return total;
+}
+
+/**
+ * Parses a positive peso string (e.g. "28.5", "1,250.00", "$45") into integer
+ * cents using string splitting instead of floating-point arithmetic.
+ * Returns `null` if invalid, <= 0, or above `MAX_PRICE_CENTS`.
+ */
+export function parsePesosToCents(raw: string): number | null {
+  const total = parseNonNegativePesosToCents(raw);
+  if (total === null || total <= 0) return null;
   return total;
 }
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-unclaimed-order"
+description = "Enables the restore_unclaimed_order command without any pre-configured scope."
+commands.allow = ["restore_unclaimed_order"]
+
+[[permission]]
+identifier = "deny-restore-unclaimed-order"
+description = "Denies the restore_unclaimed_order command without any pre-configured scope."
+commands.deny = ["restore_unclaimed_order"]

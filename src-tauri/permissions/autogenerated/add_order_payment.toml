@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-order-payment"
+description = "Enables the add_order_payment command without any pre-configured scope."
+commands.allow = ["add_order_payment"]
+
+[[permission]]
+identifier = "deny-add-order-payment"
+description = "Denies the add_order_payment command without any pre-configured scope."
+commands.deny = ["add_order_payment"]

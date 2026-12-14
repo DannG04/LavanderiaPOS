@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-order-storage"
+description = "Enables the update_order_storage command without any pre-configured scope."
+commands.allow = ["update_order_storage"]
+
+[[permission]]
+identifier = "deny-update-order-storage"
+description = "Denies the update_order_storage command without any pre-configured scope."
+commands.deny = ["update_order_storage"]

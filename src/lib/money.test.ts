@@ -1,4 +1,9 @@
-import { formatCents, formatCentsInput, parsePesosToCents } from "./money";
+import {
+  formatCents,
+  formatCentsInput,
+  parseNonNegativePesosToCents,
+  parsePesosToCents,
+} from "./money";
 
 describe("parsePesosToCents", () => {
   it.each([
@@ -19,6 +24,25 @@ describe("parsePesosToCents", () => {
     "rejects invalid amount %j",
     (input) => {
       expect(parsePesosToCents(input)).toBeNull();
+    },
+  );
+});
+
+describe("parseNonNegativePesosToCents", () => {
+  it.each([
+    ["0", 0],
+    ["0.00", 0],
+    ["$0", 0],
+    ["500", 50000],
+    ["1,250.50", 125050],
+  ])("parses %j to %i cents", (input, expected) => {
+    expect(parseNonNegativePesosToCents(input)).toBe(expected);
+  });
+
+  it.each(["", "  ", "-1", "-0.01", "12.345", "abc", "1000000.01"])(
+    "rejects invalid non-negative amount %j",
+    (input) => {
+      expect(parseNonNegativePesosToCents(input)).toBeNull();
     },
   );
 });

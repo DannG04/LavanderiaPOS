@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Lavandería POS",
+  "productName": "Lavandería Luz Estela",
   "mainBinaryName": "lavanderia-pos",
   "version": "0.1.0",
   "identifier": "com.lavanderia.pos",
@@ -14,11 +14,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "Lavandería POS",
+        "title": "Lavandería Luz Estela — POS",
         "width": 1280,
-        "height": 800,
+        "height": 700,
         "minWidth": 1024,
-        "minHeight": 680,
+        "minHeight": 620,
+        "maximized": true,
         "center": true
       }
     ],
@@ -29,6 +30,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi"],
     "icon": [
       "icons/32x32.png",
@@ -41,6 +43,17 @@
       "webviewInstallMode": { "type": "embedBootstrapper" },
       "nsis": { "languages": ["Spanish"] },
       "wix": { "language": "es-ES" }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM0Qjg2M0E4RTZDRDE2RDIKUldUU0ZzM21xR080eEpVSmw5ZmxERWRxWjduL3poR2tVeStmNldaZmNZekZpM0hRZFhyd080b2YK",
+      "endpoints": [
+        "https://github.com/DannG04/LavanderiaPOS/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

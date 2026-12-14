@@ -1,9 +1,11 @@
-use std::sync::{Mutex, MutexGuard};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::Connection;
 
 use crate::auth::{LoginThrottle, Role, User};
 use crate::error::{AppError, AppResult};
+use crate::hardware::printer::MockPrinter;
 
 /// Shared application state managed by Tauri.
 ///
@@ -13,15 +15,32 @@ pub struct AppState {
     db: Mutex<Connection>,
     session: Mutex<Option<User>>,
     throttle: Mutex<LoginThrottle>,
+    mock_printer: Arc<MockPrinter>,
+    backups_dir: PathBuf,
 }
 
 impl AppState {
+    #[cfg(test)]
     pub fn new(conn: Connection) -> Self {
+        Self::with_backups_dir(conn, std::env::temp_dir().join("lavanderia-pos-backups"))
+    }
+
+    pub fn with_backups_dir(conn: Connection, backups_dir: PathBuf) -> Self {
         Self {
             db: Mutex::new(conn),
             session: Mutex::new(None),
             throttle: Mutex::new(LoginThrottle::default()),
+            mock_printer: Arc::new(MockPrinter::new()),
+            backups_dir,
         }
+    }
+
+    pub fn backups_dir(&self) -> &Path {
+        &self.backups_dir
+    }
+
+    pub fn mock_printer(&self) -> Arc<MockPrinter> {
+        Arc::clone(&self.mock_printer)
     }
 
     pub fn db(&self) -> AppResult<MutexGuard<'_, Connection>> {

@@ -13,6 +13,10 @@ use crate::error::{AppError, AppResult};
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_users_settings.sql"),
     include_str!("migrations/0002_customers_services.sql"),
+    include_str!("migrations/0003_orders_payments.sql"),
+    include_str!("migrations/0004_luz_estela_defaults.sql"),
+    include_str!("migrations/0005_order_storage_inventory.sql"),
+    include_str!("migrations/0006_cash_register.sql"),
 ];
 
 /// Opens (or creates) the database file, configures it and runs migrations.
@@ -115,6 +119,112 @@ mod tests {
             conn.execute(
                 "INSERT INTO services (name, pricing_type, price_cents) VALUES ('Mal', 'liter', 100)",
                 [],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn enforces_order_and_payment_constraints() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO users (name, pin_hash, role) VALUES ('Ana', 'hash', 'admin')",
+            [],
+        )
+        .unwrap();
+        let user_id = conn.last_insert_rowid();
+        conn.execute("INSERT INTO customers (name) VALUES ('Cliente')", [])
+            .unwrap();
+        let customer_id = conn.last_insert_rowid();
+
+        // Invalid status rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO orders (folio, customer_id, status, total_cents, created_by)
+                 VALUES ('ORD-0001', ?1, 'cancelled', 1000, ?2)",
+                [customer_id, user_id],
+            )
+            .is_err()
+        );
+        // Zero total rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO orders (folio, customer_id, status, total_cents, created_by)
+                 VALUES ('ORD-0001', ?1, 'received', 0, ?2)",
+                [customer_id, user_id],
+            )
+            .is_err()
+        );
+        // Valid order succeeds
+        conn.execute(
+            "INSERT INTO orders (folio, customer_id, status, total_cents, created_by)
+             VALUES ('ORD-0001', ?1, 'received', 2500, ?2)",
+            [customer_id, user_id],
+        )
+        .unwrap();
+        let order_id = conn.last_insert_rowid();
+
+        // Invalid payment method rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO payments (order_id, method, amount_cents, created_by)
+                 VALUES (?1, 'crypto', 1000, ?2)",
+                [order_id, user_id],
+            )
+            .is_err()
+        );
+        // Non-positive payment rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO payments (order_id, method, amount_cents, created_by)
+                 VALUES (?1, 'cash', 0, ?2)",
+                [order_id, user_id],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn enforces_cash_register_constraints() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO users (name, pin_hash, role) VALUES ('Ana', 'hash', 'admin')",
+            [],
+        )
+        .unwrap();
+        let user_id = conn.last_insert_rowid();
+
+        // Invalid movement type rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO cash_movements (type, amount_cents, created_by)
+                 VALUES ('refund', 100, ?1)",
+                [user_id],
+            )
+            .is_err()
+        );
+        // Negative amount rejected
+        assert!(
+            conn.execute(
+                "INSERT INTO cash_movements (type, amount_cents, created_by)
+                 VALUES ('opening', -1, ?1)",
+                [user_id],
+            )
+            .is_err()
+        );
+        // First open shift succeeds
+        conn.execute(
+            "INSERT INTO cash_movements (type, amount_cents, created_by)
+             VALUES ('opening', 50000, ?1)",
+            [user_id],
+        )
+        .unwrap();
+        // Second simultaneous open shift rejected by partial unique index
+        assert!(
+            conn.execute(
+                "INSERT INTO cash_movements (type, amount_cents, created_by)
+                 VALUES ('opening', 10000, ?1)",
+                [user_id],
             )
             .is_err()
         );

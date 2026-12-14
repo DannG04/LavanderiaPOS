@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-unclaimed-threshold"
+description = "Enables the update_unclaimed_threshold command without any pre-configured scope."
+commands.allow = ["update_unclaimed_threshold"]
+
+[[permission]]
+identifier = "deny-update-unclaimed-threshold"
+description = "Denies the update_unclaimed_threshold command without any pre-configured scope."
+commands.deny = ["update_unclaimed_threshold"]

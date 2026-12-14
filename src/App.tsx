@@ -5,8 +5,10 @@ import { AppShell } from "@/components/AppShell";
 import { useAuthStatus } from "@/features/auth/api";
 import { LoginScreen } from "@/features/auth/components/LoginScreen";
 import { SetupAdminScreen } from "@/features/auth/components/SetupAdminScreen";
+import { useAutoUpdateCheck } from "@/features/updates/useAutoUpdateCheck";
 
 export default function App() {
+  useAutoUpdateCheck();
   const status = useAuthStatus();
 
   if (status.isPending) {

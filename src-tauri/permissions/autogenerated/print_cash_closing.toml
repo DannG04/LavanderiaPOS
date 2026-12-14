@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-print-cash-closing"
+description = "Enables the print_cash_closing command without any pre-configured scope."
+commands.allow = ["print_cash_closing"]
+
+[[permission]]
+identifier = "deny-print-cash-closing"
+description = "Denies the print_cash_closing command without any pre-configured scope."
+commands.deny = ["print_cash_closing"]

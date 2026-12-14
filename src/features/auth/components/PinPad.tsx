@@ -14,6 +14,7 @@ type PinPadProps = {
   onSubmit: (pin: string) => void;
   /** Accessible name of the PIN display, e.g. "PIN de Ana". */
   label: string;
+  submitLabel?: string;
   disabled?: boolean;
   invalid?: boolean;
 };
@@ -31,6 +32,7 @@ export function PinPad({
   onChange,
   onSubmit,
   label,
+  submitLabel = "Entrar",
   disabled = false,
   invalid = false,
 }: PinPadProps) {
@@ -115,7 +117,7 @@ export function PinPad({
           variant="default"
           className="text-base font-semibold"
         >
-          Entrar
+          {submitLabel}
         </KeypadButton>
       </div>
     </div>

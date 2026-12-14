@@ -24,7 +24,7 @@ export function CustomersScreen() {
   const editingId = panel.mode === "edit" ? panel.customer.id : null;
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b bg-background px-6 py-4">
           <div className="flex items-baseline gap-2.5">
@@ -84,7 +84,7 @@ export function CustomersScreen() {
               onCreate={() => setPanel({ mode: "create" })}
             />
           ) : (
-            <div className="overflow-hidden rounded-xl border bg-card">
+            <div className="overflow-x-auto rounded-xl border bg-card">
               <table className="w-full border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">

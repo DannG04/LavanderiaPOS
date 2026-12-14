@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-cash-register-state"
+description = "Enables the get_cash_register_state command without any pre-configured scope."
+commands.allow = ["get_cash_register_state"]
+
+[[permission]]
+identifier = "deny-get-cash-register-state"
+description = "Denies the get_cash_register_state command without any pre-configured scope."
+commands.deny = ["get_cash_register_state"]

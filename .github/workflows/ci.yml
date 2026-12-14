@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   frontend:
-    name: Frontend (typecheck, lint, format, tests, build)
+    name: Frontend (version, typecheck, lint, format, tests, build)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
