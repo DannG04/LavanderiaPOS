@@ -771,7 +771,7 @@ function OperationsTab({
   return (
     <div className="flex flex-col gap-5">
       {/* Receivables & turnaround metrics */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-xl border bg-card p-4">
           <p className="text-xs font-medium text-muted-foreground">Por cobrar en proceso</p>
           <p className="mt-1 text-xl font-semibold tabular-nums">
@@ -785,6 +785,18 @@ function OperationsTab({
             {formatCents(operations.readyBalanceCents)}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">Prendas listas sin recoger</p>
+        </div>
+        <div className="rounded-xl border bg-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">Por cobrar (fiado)</p>
+          <p
+            className={cn(
+              "mt-1 text-xl font-semibold tabular-nums",
+              operations.deliveredBalanceCents > 0 ? "text-amber-700" : "text-foreground",
+            )}
+          >
+            {formatCents(operations.deliveredBalanceCents)}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Entregadas con saldo pendiente</p>
         </div>
         <div className="rounded-xl border bg-card p-4">
           <p className="text-xs font-medium text-muted-foreground">Tiempo promedio de proceso</p>

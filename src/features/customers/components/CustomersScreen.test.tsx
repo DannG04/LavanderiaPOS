@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { resetNavigationStore } from "@/stores/navigation";
+
 import type { Customer } from "../schemas";
 import { CustomersScreen } from "./CustomersScreen";
 
@@ -29,12 +31,15 @@ const SAMPLE_CUSTOMER: Customer = {
   phone: "5512345678",
   notes: "Sin suavizante",
   active: true,
+  pendingBalanceCents: 0,
+  unpaidOrdersCount: 0,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
 
 beforeEach(() => {
   mockedInvoke.mockReset();
+  resetNavigationStore();
 });
 
 describe("CustomersScreen", () => {
@@ -106,5 +111,29 @@ describe("CustomersScreen", () => {
 
     expect(mockedInvoke).toHaveBeenCalledWith("set_customer_active", { id: 1, active: false });
     expect(await screen.findByText("Aún no hay clientes")).toBeInTheDocument();
+  });
+
+  it("filters debtors and displays pending balances with Cobrar action", async () => {
+    const user = userEvent.setup();
+    const debtor: Customer = {
+      ...SAMPLE_CUSTOMER,
+      id: 2,
+      name: "Carlos Ruiz",
+      phone: "9510001122",
+      pendingBalanceCents: 12500,
+      unpaidOrdersCount: 2,
+    };
+    mockedInvoke.mockResolvedValue([SAMPLE_CUSTOMER, debtor]);
+
+    renderScreen();
+
+    expect(await screen.findByText("Carlos Ruiz")).toBeInTheDocument();
+    expect(screen.getByText("$125.00")).toBeInTheDocument();
+    expect(screen.getByText(/1 cliente con adeudo/)).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText("Solo con adeudo"));
+    expect(screen.queryByText("María López")).not.toBeInTheDocument();
+    expect(screen.getByText("Carlos Ruiz")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cobrar" })).toBeInTheDocument();
   });
 });

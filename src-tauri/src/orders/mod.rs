@@ -296,6 +296,7 @@ pub fn list(
     conn: &Connection,
     query: Option<&str>,
     status: Option<OrderStatus>,
+    only_with_balance: bool,
 ) -> AppResult<Vec<OrderSummary>> {
     let trimmed = query.map(str::trim).filter(|q| !q.is_empty());
     let pattern = trimmed.map(escape_like);
@@ -308,10 +309,19 @@ pub fn list(
                 OR o.folio LIKE ?2 ESCAPE '\\'
                 OR c.name LIKE ?2 ESCAPE '\\'
                 OR c.phone LIKE ?2 ESCAPE '\\')
+           AND (?3 = 0
+                OR (o.total_cents > COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.order_id = o.id), 0)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM order_storage os
+                        WHERE os.order_id = o.id AND os.disposition != 'stored'
+                    )))
          ORDER BY o.created_at DESC, o.id DESC"
     );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params![status_str, pattern], map_summary_row)?;
+    let rows = stmt.query_map(
+        params![status_str, pattern, i64::from(only_with_balance)],
+        map_summary_row,
+    )?;
     rows.map(|row| build_summary(row?)).collect()
 }
 
@@ -588,6 +598,7 @@ pub fn update_status(
     conn: &Connection,
     id: i64,
     next_status: OrderStatus,
+    allow_unpaid: bool,
 ) -> AppResult<OrderDetail> {
     let summary = load_summary(conn, id)?;
     if !summary.status.can_transition_to(next_status) {
@@ -604,7 +615,7 @@ pub fn update_status(
         if matches!(disposition.as_deref(), Some(d) if d != "stored") {
             return Err(AppError::InvalidTransition);
         }
-        if summary.balance_cents > 0 {
+        if summary.balance_cents > 0 && !allow_unpaid {
             return Err(AppError::UnpaidOrder);
         }
     }
@@ -967,29 +978,29 @@ mod tests {
 
         // Skipping straight to Ready or Delivered fails
         assert!(matches!(
-            update_status(&conn, id, OrderStatus::Ready),
+            update_status(&conn, id, OrderStatus::Ready, false),
             Err(AppError::InvalidTransition)
         ));
         assert!(matches!(
-            update_status(&conn, id, OrderStatus::Delivered),
+            update_status(&conn, id, OrderStatus::Delivered, false),
             Err(AppError::InvalidTransition)
         ));
 
-        let in_prog = update_status(&conn, id, OrderStatus::InProgress).unwrap();
+        let in_prog = update_status(&conn, id, OrderStatus::InProgress, false).unwrap();
         assert_eq!(in_prog.summary.status, OrderStatus::InProgress);
 
         // Moving backward fails
         assert!(matches!(
-            update_status(&conn, id, OrderStatus::Received),
+            update_status(&conn, id, OrderStatus::Received, false),
             Err(AppError::InvalidTransition)
         ));
 
-        let ready = update_status(&conn, id, OrderStatus::Ready).unwrap();
+        let ready = update_status(&conn, id, OrderStatus::Ready, false).unwrap();
         assert_eq!(ready.summary.status, OrderStatus::Ready);
 
-        // Delivery blocked while balance > 0
+        // Delivery blocked while balance > 0 unless credit delivery is explicitly confirmed
         assert!(matches!(
-            update_status(&conn, id, OrderStatus::Delivered),
+            update_status(&conn, id, OrderStatus::Delivered, false),
             Err(AppError::UnpaidOrder)
         ));
 
@@ -1023,8 +1034,76 @@ mod tests {
         assert_eq!(paid.payments.len(), 2);
 
         // Now delivery succeeds
-        let delivered = update_status(&conn, id, OrderStatus::Delivered).unwrap();
+        let delivered = update_status(&conn, id, OrderStatus::Delivered, false).unwrap();
         assert_eq!(delivered.summary.status, OrderStatus::Delivered);
+    }
+
+    #[test]
+    fn allows_credit_delivery_and_subsequent_payment_settlement() {
+        let (mut conn, user_id, customer_id, kg_id, _) = seed_fixture();
+        let created = create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: kg_id,
+                    quantity_or_grams: 2000, // 5700 cents
+                }],
+                due_at: None,
+                notes: "Cliente de confianza".into(),
+                initial_payment: None,
+            },
+        )
+        .unwrap();
+        let id = created.summary.id;
+
+        update_status(&conn, id, OrderStatus::InProgress, false).unwrap();
+        update_status(&conn, id, OrderStatus::Ready, false).unwrap();
+
+        // Standard delivery still rejects unpaid order
+        assert!(matches!(
+            update_status(&conn, id, OrderStatus::Delivered, false),
+            Err(AppError::UnpaidOrder)
+        ));
+
+        // Credit delivery succeeds and keeps pending balance intact
+        let delivered = update_status(&conn, id, OrderStatus::Delivered, true).unwrap();
+        assert_eq!(delivered.summary.status, OrderStatus::Delivered);
+        assert_eq!(delivered.summary.balance_cents, 5700);
+
+        // Appears in only_with_balance filter
+        let unpaid_list = list(&conn, None, None, true).unwrap();
+        assert_eq!(unpaid_list.len(), 1);
+        assert_eq!(unpaid_list[0].id, id);
+
+        // Customer pays part now and settles the rest later
+        let partial = add_payment(
+            &mut conn,
+            id,
+            user_id,
+            &PaymentInput {
+                method: PaymentMethod::Cash,
+                amount_cents: 2000,
+            },
+        )
+        .unwrap();
+        assert_eq!(partial.summary.status, OrderStatus::Delivered);
+        assert_eq!(partial.summary.balance_cents, 3700);
+        assert_eq!(list(&conn, None, None, true).unwrap().len(), 1);
+
+        let settled = add_payment(
+            &mut conn,
+            id,
+            user_id,
+            &PaymentInput {
+                method: PaymentMethod::Transfer,
+                amount_cents: 3700,
+            },
+        )
+        .unwrap();
+        assert_eq!(settled.summary.balance_cents, 0);
+        assert!(list(&conn, None, None, true).unwrap().is_empty());
     }
 
     #[test]
@@ -1072,30 +1151,34 @@ mod tests {
         )
         .unwrap();
 
-        update_status(&conn, o1.summary.id, OrderStatus::InProgress).unwrap();
+        update_status(&conn, o1.summary.id, OrderStatus::InProgress, false).unwrap();
 
         // By folio (case-insensitive)
-        let by_folio = list(&conn, Some("ord-0002"), None).unwrap();
+        let by_folio = list(&conn, Some("ord-0002"), None, false).unwrap();
         assert_eq!(by_folio.len(), 1);
         assert_eq!(by_folio[0].id, o2.summary.id);
 
         // By phone
-        let by_phone = list(&conn, Some("9876"), None).unwrap();
+        let by_phone = list(&conn, Some("9876"), None, false).unwrap();
         assert_eq!(by_phone.len(), 1);
         assert_eq!(by_phone[0].id, o2.summary.id);
 
         // By name with literal '%' wildcard
-        let by_percent = list(&conn, Some("%"), None).unwrap();
+        let by_percent = list(&conn, Some("%"), None, false).unwrap();
         assert_eq!(by_percent.len(), 1);
         assert_eq!(by_percent[0].id, o2.summary.id);
 
         // Filter by status
-        let in_progress = list(&conn, None, Some(OrderStatus::InProgress)).unwrap();
+        let in_progress = list(&conn, None, Some(OrderStatus::InProgress), false).unwrap();
         assert_eq!(in_progress.len(), 1);
         assert_eq!(in_progress[0].id, o1.summary.id);
 
         // Missing query returns empty vec
-        assert!(list(&conn, Some("ORD-9999"), None).unwrap().is_empty());
+        assert!(
+            list(&conn, Some("ORD-9999"), None, false)
+                .unwrap()
+                .is_empty()
+        );
 
         // Exact folio lookup (case-insensitive and numeric shorthand)
         assert_eq!(

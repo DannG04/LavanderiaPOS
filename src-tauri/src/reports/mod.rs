@@ -147,6 +147,7 @@ pub struct UrgentOrderRow {
 pub struct OperationsHealth {
     pub in_progress_balance_cents: i64,
     pub ready_balance_cents: i64,
+    pub delivered_balance_cents: i64,
     pub total_receivables_cents: i64,
     pub avg_turnaround_hours: Option<i64>,
     pub overdue_due_count: usize,
@@ -382,6 +383,7 @@ pub fn build_reports_in_tz<Tz: TimeZone>(
     let mut lifetime_customers: HashMap<i64, LifetimeCustomerAcc> = HashMap::new();
 
     let mut in_progress_balance_cents: i64 = 0;
+    let mut delivered_balance_cents: i64 = 0;
     let mut turnaround_total_mins: i64 = 0;
     let mut turnaround_count: i64 = 0;
     let mut overdue_due_count: usize = 0;
@@ -439,7 +441,9 @@ pub fn build_reports_in_tz<Tz: TimeZone>(
         let balance_cents = total_cents.saturating_sub(paid).max(0);
 
         // Open order receivables & due urgency
-        if matches!(status, OrderStatus::Received | OrderStatus::InProgress) {
+        if status == OrderStatus::Delivered && balance_cents > 0 {
+            delivered_balance_cents = delivered_balance_cents.saturating_add(balance_cents);
+        } else if matches!(status, OrderStatus::Received | OrderStatus::InProgress) {
             in_progress_balance_cents = in_progress_balance_cents.saturating_add(balance_cents);
             if let Some(due_iso) = &due_at
                 && let Ok(due_dt) = DateTime::parse_from_rfc3339(due_iso)
@@ -811,7 +815,10 @@ pub fn build_reports_in_tz<Tz: TimeZone>(
         operations: OperationsHealth {
             in_progress_balance_cents,
             ready_balance_cents,
-            total_receivables_cents: in_progress_balance_cents.saturating_add(ready_balance_cents),
+            delivered_balance_cents,
+            total_receivables_cents: in_progress_balance_cents
+                .saturating_add(ready_balance_cents)
+                .saturating_add(delivered_balance_cents),
             avg_turnaround_hours,
             overdue_due_count,
             due_today_count,
@@ -953,9 +960,9 @@ mod tests {
                 },
             )
             .unwrap();
-            orders::update_status(&conn, old.summary.id, OrderStatus::InProgress).unwrap();
-            orders::update_status(&conn, old.summary.id, OrderStatus::Ready).unwrap();
-            orders::update_status(&conn, old.summary.id, OrderStatus::Delivered).unwrap();
+            orders::update_status(&conn, old.summary.id, OrderStatus::InProgress, false).unwrap();
+            orders::update_status(&conn, old.summary.id, OrderStatus::Ready, false).unwrap();
+            orders::update_status(&conn, old.summary.id, OrderStatus::Delivered, false).unwrap();
             conn.execute(
                 "UPDATE orders SET created_at = ?1 WHERE id = ?2",
                 params![ts, old.summary.id],
@@ -994,8 +1001,8 @@ mod tests {
             },
         )
         .unwrap();
-        orders::update_status(&conn, o1.summary.id, OrderStatus::InProgress).unwrap();
-        orders::update_status(&conn, o1.summary.id, OrderStatus::Ready).unwrap();
+        orders::update_status(&conn, o1.summary.id, OrderStatus::InProgress, false).unwrap();
+        orders::update_status(&conn, o1.summary.id, OrderStatus::Ready, false).unwrap();
         conn.execute(
             "UPDATE orders
              SET created_at = '2026-06-16T03:00:00.000Z',
@@ -1078,11 +1085,20 @@ mod tests {
         // Operations health
         assert_eq!(report.operations.in_progress_balance_cents, 4000);
         assert_eq!(report.operations.ready_balance_cents, 11000);
+        assert_eq!(report.operations.delivered_balance_cents, 0);
         assert_eq!(report.operations.total_receivables_cents, 15000);
         assert_eq!(report.operations.avg_turnaround_hours, Some(24));
         assert_eq!(report.operations.overdue_due_count, 1);
         assert_eq!(report.operations.urgent_orders.len(), 1);
         assert!(report.operations.urgent_orders[0].is_overdue);
+
+        // Delivering o1 on credit moves its balance from ready to delivered receivables
+        orders::update_status(&conn, o1.summary.id, OrderStatus::Delivered, true).unwrap();
+        let after_credit =
+            build_reports_in_tz(&conn, "2026-06-15", "2026-06-17", &mexico_tz(), now).unwrap();
+        assert_eq!(after_credit.operations.ready_balance_cents, 0);
+        assert_eq!(after_credit.operations.delivered_balance_cents, 11000);
+        assert_eq!(after_credit.operations.total_receivables_cents, 15000);
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub struct Customer {
     pub phone: String,
     pub notes: String,
     pub active: bool,
+    pub pending_balance_cents: i64,
+    pub unpaid_orders_count: i64,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -55,6 +57,36 @@ fn validate(input: &CustomerInput) -> AppResult<NormalizedCustomer<'_>> {
     Ok(NormalizedCustomer { name, phone, notes })
 }
 
+const CUSTOMER_SELECT: &str = "
+    SELECT c.id,
+           c.name,
+           c.phone,
+           c.notes,
+           c.active,
+           COALESCE((
+               SELECT SUM(MAX(o.total_cents - COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.order_id = o.id), 0), 0))
+               FROM orders o
+               WHERE o.customer_id = c.id
+                 AND NOT EXISTS (
+                     SELECT 1 FROM order_storage os
+                     WHERE os.order_id = o.id AND os.disposition != 'stored'
+                 )
+           ), 0),
+           (
+               SELECT COUNT(*)
+               FROM orders o
+               WHERE o.customer_id = c.id
+                 AND o.total_cents > COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.order_id = o.id), 0)
+                 AND NOT EXISTS (
+                     SELECT 1 FROM order_storage os
+                     WHERE os.order_id = o.id AND os.disposition != 'stored'
+                 )
+           ),
+           c.created_at,
+           c.updated_at
+    FROM customers c
+";
+
 fn map_row(row: &Row<'_>) -> rusqlite::Result<Customer> {
     Ok(Customer {
         id: row.get(0)?,
@@ -62,20 +94,18 @@ fn map_row(row: &Row<'_>) -> rusqlite::Result<Customer> {
         phone: row.get(2)?,
         notes: row.get(3)?,
         active: row.get::<_, i64>(4)? != 0,
-        created_at: row.get(5)?,
-        updated_at: row.get(6)?,
+        pending_balance_cents: row.get(5)?,
+        unpaid_orders_count: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
     })
 }
 
 fn get_by_id(conn: &Connection, id: i64) -> AppResult<Customer> {
-    conn.query_row(
-        "SELECT id, name, phone, notes, active, created_at, updated_at
-         FROM customers WHERE id = ?1",
-        params![id],
-        map_row,
-    )
-    .optional()?
-    .ok_or(AppError::NotFound)
+    let sql = format!("{CUSTOMER_SELECT} WHERE c.id = ?1");
+    conn.query_row(&sql, params![id], map_row)
+        .optional()?
+        .ok_or(AppError::NotFound)
 }
 
 fn escape_like(value: &str) -> String {
@@ -100,13 +130,13 @@ pub fn list(
     include_inactive: bool,
 ) -> AppResult<Vec<Customer>> {
     let trimmed = query.map(str::trim).filter(|q| !q.is_empty());
-    let mut stmt = conn.prepare(
-        "SELECT id, name, phone, notes, active, created_at, updated_at
-         FROM customers
-         WHERE (?1 OR active = 1)
-           AND (?2 IS NULL OR name LIKE ?2 ESCAPE '\\' OR phone LIKE ?2 ESCAPE '\\')
-         ORDER BY name COLLATE NOCASE, id",
-    )?;
+    let sql = format!(
+        "{CUSTOMER_SELECT}
+         WHERE (?1 OR c.active = 1)
+           AND (?2 IS NULL OR c.name LIKE ?2 ESCAPE '\\' OR c.phone LIKE ?2 ESCAPE '\\')
+         ORDER BY c.name COLLATE NOCASE, c.id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let pattern = trimmed.map(escape_like);
     let rows = stmt.query_map(params![include_inactive, pattern], map_row)?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -263,5 +293,103 @@ mod tests {
         let literal_percent = list(&conn, Some("%"), false).unwrap();
         assert_eq!(literal_percent.len(), 1);
         assert_eq!(literal_percent[0].name, "Pedro 100% Real");
+    }
+
+    #[test]
+    fn computes_live_pending_balance_and_unpaid_order_counts() {
+        use crate::orders::{
+            self, CreateOrderInput, OrderItemInput, OrderStatus, PaymentInput, PaymentMethod,
+        };
+        use crate::services::{self, PricingType, ServiceInput};
+
+        let mut conn = db::open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO users (name, pin_hash, role) VALUES ('Ana', 'hash', 'admin')",
+            [],
+        )
+        .unwrap();
+        let user_id = conn.last_insert_rowid();
+        crate::cash::open_register(
+            &mut conn,
+            user_id,
+            &crate::cash::OpenCashRegisterInput {
+                opening_cents: 10_000,
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+
+        let maria = create(&conn, &sample("María", "5511111111", "")).unwrap();
+        assert_eq!(maria.pending_balance_cents, 0);
+        assert_eq!(maria.unpaid_orders_count, 0);
+
+        let svc = services::create(
+            &conn,
+            &ServiceInput {
+                name: "Lavado".into(),
+                pricing_type: PricingType::Piece,
+                price_cents: 5000,
+            },
+        )
+        .unwrap();
+
+        // Delivered on credit with $20 deposit -> owes $30
+        let o1 = orders::create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id: maria.id,
+                items: vec![OrderItemInput {
+                    service_id: svc.id,
+                    quantity_or_grams: 1,
+                }],
+                due_at: None,
+                notes: String::new(),
+                initial_payment: Some(PaymentInput {
+                    method: PaymentMethod::Cash,
+                    amount_cents: 2000,
+                }),
+            },
+        )
+        .unwrap();
+        orders::update_status(&conn, o1.summary.id, OrderStatus::InProgress, false).unwrap();
+        orders::update_status(&conn, o1.summary.id, OrderStatus::Ready, false).unwrap();
+        orders::update_status(&conn, o1.summary.id, OrderStatus::Delivered, true).unwrap();
+
+        // Second unpaid order -> owes another $50 (total $80 across 2 orders)
+        let _o2 = orders::create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id: maria.id,
+                items: vec![OrderItemInput {
+                    service_id: svc.id,
+                    quantity_or_grams: 1,
+                }],
+                due_at: None,
+                notes: String::new(),
+                initial_payment: None,
+            },
+        )
+        .unwrap();
+
+        let listed = list(&conn, Some("María"), false).unwrap();
+        assert_eq!(listed[0].pending_balance_cents, 8000);
+        assert_eq!(listed[0].unpaid_orders_count, 2);
+
+        // Settling o1 drops balance to $50 across 1 order
+        orders::add_payment(
+            &mut conn,
+            o1.summary.id,
+            user_id,
+            &PaymentInput {
+                method: PaymentMethod::Cash,
+                amount_cents: 3000,
+            },
+        )
+        .unwrap();
+        let after_pay = list(&conn, Some("María"), false).unwrap();
+        assert_eq!(after_pay[0].pending_balance_cents, 5000);
+        assert_eq!(after_pay[0].unpaid_orders_count, 1);
     }
 }

@@ -23,9 +23,15 @@ pub fn list_orders(
     state: State<'_, AppState>,
     query: Option<String>,
     status: Option<OrderStatus>,
+    only_with_balance: Option<bool>,
 ) -> AppResult<Vec<OrderSummary>> {
     state.require_user()?;
-    orders::list(&*state.db()?, query.as_deref(), status)
+    orders::list(
+        &*state.db()?,
+        query.as_deref(),
+        status,
+        only_with_balance.unwrap_or(false),
+    )
 }
 
 #[tauri::command]
@@ -76,9 +82,10 @@ pub fn update_order_status(
     state: State<'_, AppState>,
     id: i64,
     status: OrderStatus,
+    allow_unpaid: Option<bool>,
 ) -> AppResult<OrderDetail> {
     state.require_user()?;
-    orders::update_status(&*state.db()?, id, status)
+    orders::update_status(&*state.db()?, id, status, allow_unpaid.unwrap_or(false))
 }
 
 #[tauri::command]

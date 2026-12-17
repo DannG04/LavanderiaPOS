@@ -443,11 +443,19 @@ pub fn render_customer_ticket(
         b.center_text(&config.ticket_footer, false, SIZE_NORMAL);
         b.blank();
     }
-    if config.paper_width_mm <= 58 {
-        b.center_text("Conserve su ticket\npara recoger", true, SIZE_NORMAL);
-    } else {
-        b.center_text("Conserve su ticket para recoger", true, SIZE_NORMAL);
-    }
+    let footer_notice =
+        if order.summary.status == OrderStatus::Delivered && order.summary.balance_cents > 0 {
+            if config.paper_width_mm <= 58 {
+                "Comprobante de\nsaldo pendiente"
+            } else {
+                "Comprobante de saldo pendiente"
+            }
+        } else if config.paper_width_mm <= 58 {
+            "Conserve su ticket\npara recoger"
+        } else {
+            "Conserve su ticket para recoger"
+        };
+    b.center_text(footer_notice, true, SIZE_NORMAL);
     b.finish()
 }
 
@@ -586,6 +594,13 @@ pub fn render_sales_report_ticket(
         &format_cents_mxn(report.operations.total_receivables_cents),
         true,
     );
+    if report.operations.delivered_balance_cents > 0 {
+        b.left_right(
+            "  Fiado (entregadas)",
+            &format_cents_mxn(report.operations.delivered_balance_cents),
+            false,
+        );
+    }
 
     if !report.top_services.is_empty() {
         b.rule('-');
@@ -871,6 +886,20 @@ mod tests {
 
         let reprinted = render_customer_ticket(&cfg, &order, true);
         assert!(reprinted.preview.contains("*** REIMPRESIÓN ***"));
+
+        let mut credit_order = order;
+        credit_order.summary.status = OrderStatus::Delivered;
+        let credit_ticket = render_customer_ticket(&cfg, &credit_order, false);
+        assert!(
+            credit_ticket
+                .preview
+                .contains("Comprobante de saldo pendiente")
+        );
+        assert!(
+            !credit_ticket
+                .preview
+                .contains("Conserve su ticket para recoger")
+        );
     }
 
     #[test]

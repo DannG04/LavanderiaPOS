@@ -1,6 +1,7 @@
-import { ClipboardList, Plus, Printer, Search } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, ClipboardList, Plus, Printer, Search } from "lucide-react";
+import { useEffect, useState } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,6 +10,7 @@ import { formatLocalDateTime } from "@/lib/dates";
 import { errorMessage } from "@/lib/errors";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { useNavigationActions, useOrdersPreset } from "@/stores/navigation";
 
 import { useOrders } from "../api";
 import { ORDER_STATUS_LABELS, type OrderStatus } from "../schemas";
@@ -16,7 +18,7 @@ import { NewOrderPanel } from "./NewOrderPanel";
 import { OrderDetailPanel } from "./OrderDetailPanel";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 
-type StatusFilter = "all" | OrderStatus;
+type StatusFilter = "all" | OrderStatus | "unpaid";
 type PanelState = { mode: "closed" } | { mode: "create" } | { mode: "detail"; orderId: number };
 
 const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
@@ -25,17 +27,34 @@ const STATUS_FILTERS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
   { value: "in_progress", label: ORDER_STATUS_LABELS.in_progress },
   { value: "ready", label: ORDER_STATUS_LABELS.ready },
   { value: "delivered", label: ORDER_STATUS_LABELS.delivered },
+  { value: "unpaid", label: "Con adeudo" },
 ];
 
 export function OrdersScreen() {
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const ordersPreset = useOrdersPreset();
+  const { clearOrdersPreset } = useNavigationActions();
+  const [search, setSearch] = useState(() => ordersPreset?.search ?? "");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
+    ordersPreset?.onlyUnpaid ? "unpaid" : "all",
+  );
   const [panel, setPanel] = useState<PanelState>({ mode: "closed" });
   const [reprintOpen, setReprintOpen] = useState(false);
 
-  const orders = useOrders(search, statusFilter === "all" ? null : statusFilter);
+  useEffect(() => {
+    if (!ordersPreset) return;
+    clearOrdersPreset();
+  }, [ordersPreset, clearOrdersPreset]);
+
+  const onlyWithBalance = statusFilter === "unpaid";
+  const statusQuery: OrderStatus | null =
+    statusFilter === "all" || statusFilter === "unpaid" ? null : statusFilter;
+
+  const orders = useOrders(search, statusQuery, onlyWithBalance);
   const rows = orders.data ?? [];
   const selectedId = panel.mode === "detail" ? panel.orderId : null;
+  const unpaidTotalCents = onlyWithBalance
+    ? rows.reduce((sum, item) => sum + item.balanceCents, 0)
+    : 0;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -119,81 +138,109 @@ export function OrdersScreen() {
               onCreate={() => setPanel({ mode: "create" })}
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border bg-card">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">Folio</th>
-                    <th className="px-4 py-2.5 font-medium">Cliente</th>
-                    <th className="px-4 py-2.5 font-medium">Estado</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Total</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Saldo</th>
-                    <th className="px-4 py-2.5 font-medium">Registro</th>
-                    <th className="w-20 px-4 py-2.5 text-right font-medium">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {rows.map((order) => {
-                    const selected = selectedId === order.id;
-                    return (
-                      <tr
-                        key={order.id}
-                        onClick={() => setPanel({ mode: "detail", orderId: order.id })}
-                        className={cn(
-                          "cursor-pointer transition-colors duration-150 hover:bg-muted/40",
-                          selected && "bg-primary/5",
-                        )}
-                      >
-                        <td className="px-4 py-3 font-semibold text-foreground tabular-nums">
-                          {order.folio}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col">
-                            <span className="font-medium text-foreground">
-                              {order.customerName}
-                            </span>
-                            {order.customerPhone ? (
-                              <span className="text-xs text-muted-foreground tabular-nums">
-                                {order.customerPhone}
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <OrderStatusBadge status={order.status} />
-                        </td>
-                        <td className="px-4 py-3 text-right font-medium tabular-nums">
-                          {formatCents(order.totalCents)}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          {order.balanceCents === 0 ? (
-                            <span className="text-xs font-medium text-emerald-700">Pagada</span>
-                          ) : (
-                            <span className="font-medium text-amber-700">
-                              {formatCents(order.balanceCents)}
-                            </span>
+            <div className="flex flex-col gap-3">
+              {onlyWithBalance ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-sm text-amber-950">
+                  <div className="flex items-center gap-2 font-medium">
+                    <AlertTriangle className="size-4 shrink-0 text-amber-700" aria-hidden />
+                    <span>
+                      {rows.length} {rows.length === 1 ? "orden con adeudo" : "órdenes con adeudo"}
+                    </span>
+                  </div>
+                  <span className="font-semibold tabular-nums">
+                    Total por cobrar: {formatCents(unpaidTotalCents)}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="overflow-x-auto rounded-xl border bg-card">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/50 text-xs font-medium text-muted-foreground">
+                      <th className="px-4 py-2.5 font-medium">Folio</th>
+                      <th className="px-4 py-2.5 font-medium">Cliente</th>
+                      <th className="px-4 py-2.5 font-medium">Estado</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Total</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Saldo</th>
+                      <th className="px-4 py-2.5 font-medium">Registro</th>
+                      <th className="w-20 px-4 py-2.5 text-right font-medium">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {rows.map((order) => {
+                      const selected = selectedId === order.id;
+                      const deliveredOnCredit =
+                        order.status === "delivered" && order.balanceCents > 0;
+                      return (
+                        <tr
+                          key={order.id}
+                          onClick={() => setPanel({ mode: "detail", orderId: order.id })}
+                          className={cn(
+                            "cursor-pointer transition-colors duration-150 hover:bg-muted/40",
+                            selected && "bg-primary/5",
                           )}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
-                          {formatLocalDateTime(order.createdAt)}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setPanel({ mode: "detail", orderId: order.id });
-                            }}
-                          >
-                            Ver
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        >
+                          <td className="px-4 py-3 font-semibold text-foreground tabular-nums">
+                            {order.folio}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col">
+                              <span className="font-medium text-foreground">
+                                {order.customerName}
+                              </span>
+                              {order.customerPhone ? (
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                  {order.customerPhone}
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <OrderStatusBadge status={order.status} />
+                              {deliveredOnCredit ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-amber-300 bg-amber-50 text-[11px] text-amber-900"
+                                >
+                                  Fiado
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-medium tabular-nums">
+                            {formatCents(order.totalCents)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {order.balanceCents === 0 ? (
+                              <span className="text-xs font-medium text-emerald-700">Pagada</span>
+                            ) : (
+                              <span className="font-medium text-amber-700">
+                                {formatCents(order.balanceCents)}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums">
+                            {formatLocalDateTime(order.createdAt)}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setPanel({ mode: "detail", orderId: order.id });
+                              }}
+                            >
+                              Ver
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

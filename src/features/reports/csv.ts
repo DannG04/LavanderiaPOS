@@ -43,6 +43,14 @@ export function buildReportsCsv(report: ReportsSnapshot): string {
   lines.push(
     csvRow(["Por cobrar total (MXN)", formatCentsInput(report.operations.totalReceivablesCents)]),
   );
+  if (report.operations.deliveredBalanceCents > 0) {
+    lines.push(
+      csvRow([
+        "Por cobrar fiado / entregadas (MXN)",
+        formatCentsInput(report.operations.deliveredBalanceCents),
+      ]),
+    );
+  }
   lines.push("");
 
   lines.push(csvRow(["VENTAS POR DÍA"]));

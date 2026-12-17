@@ -32,6 +32,8 @@ const SAMPLE_CUSTOMER: Customer = {
   phone: "5512345678",
   notes: "",
   active: true,
+  pendingBalanceCents: 0,
+  unpaidOrdersCount: 0,
   createdAt: "2026-06-15T10:00:00.000Z",
   updatedAt: "2026-06-15T10:00:00.000Z",
 };
@@ -201,12 +203,16 @@ describe("OrdersScreen", () => {
     expect(await screen.findByText("No se encontró la orden")).toBeInTheDocument();
   });
 
-  it("blocks delivery until balance is settled, records payment, then delivers", async () => {
+  it("allows settling balance before delivery or delivering on credit and collecting later", async () => {
     const user = userEvent.setup();
     let current = makeDetail({ status: "ready" });
 
     mockedInvoke.mockImplementation((cmd, args) => {
-      if (cmd === "list_orders") return Promise.resolve([toSummary(current)]);
+      if (cmd === "list_orders") {
+        const { onlyWithBalance } = (args ?? {}) as { onlyWithBalance?: boolean };
+        if (onlyWithBalance && current.balanceCents === 0) return Promise.resolve([]);
+        return Promise.resolve([toSummary(current)]);
+      }
       if (cmd === "get_order") return Promise.resolve(current);
       if (cmd === "add_order_payment") {
         const { input } = args as {
@@ -242,31 +248,38 @@ describe("OrdersScreen", () => {
     await user.click(await screen.findByText("ORD-0001"));
     const detail = await screen.findByRole("complementary", { name: "Detalle de orden" });
 
-    // Delivery is blocked while $50.00 balance remains
-    const deliverBtn = await within(detail).findByRole("button", {
-      name: "Marcar como Entregada",
+    // Ready order with $50.00 balance offers credit delivery with confirmation
+    await user.click(
+      await within(detail).findByRole("button", { name: "Entregar con adeudo (fiado)" }),
+    );
+    const confirmBox = within(detail).getByRole("alertdialog", {
+      name: "Confirmar entrega con adeudo",
     });
-    expect(deliverBtn).toBeDisabled();
+    await user.click(
+      within(confirmBox).getByRole("button", { name: "Confirmar entrega con adeudo" }),
+    );
 
-    // Record settlement payment via Card
+    expect(mockedInvoke).toHaveBeenCalledWith("update_order_status", {
+      id: 1,
+      status: "delivered",
+      allowUnpaid: true,
+    });
+    expect(
+      await within(detail).findByText(/Entregada con adeudo pendiente \(\$50\.00\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Fiado")).toBeInTheDocument();
+
+    // Filter by "Con adeudo" shows the delivered-on-credit order
+    await user.click(screen.getByRole("button", { name: "Con adeudo" }));
+    expect(await screen.findByText(/Total por cobrar: \$50\.00/)).toBeInTheDocument();
+
+    // Customer settles the debt later via Card
     await user.click(within(detail).getByRole("button", { name: "Tarjeta" }));
     await user.click(within(detail).getByRole("button", { name: "Registrar pago" }));
 
     expect(mockedInvoke).toHaveBeenCalledWith("add_order_payment", {
       id: 1,
       input: { method: "card", amountCents: 5000 },
-    });
-
-    // Delivery button is now enabled
-    const enabledDeliverBtn = await within(detail).findByRole("button", {
-      name: "Marcar como Entregada",
-    });
-    expect(enabledDeliverBtn).toBeEnabled();
-    await user.click(enabledDeliverBtn);
-
-    expect(mockedInvoke).toHaveBeenCalledWith("update_order_status", {
-      id: 1,
-      status: "delivered",
     });
     expect(await within(detail).findByText("Orden entregada y completada.")).toBeInTheDocument();
   });
@@ -279,6 +292,8 @@ describe("OrdersScreen", () => {
       phone: "9511002030",
       notes: "Col. Reforma",
       active: true,
+      pendingBalanceCents: 0,
+      unpaidOrdersCount: 0,
       createdAt: "2026-06-15T12:00:00.000Z",
       updatedAt: "2026-06-15T12:00:00.000Z",
     };

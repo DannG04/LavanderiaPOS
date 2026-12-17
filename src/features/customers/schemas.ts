@@ -10,6 +10,8 @@ export const customerSchema = z.object({
   phone: z.string(),
   notes: z.string(),
   active: z.boolean(),
+  pendingBalanceCents: z.number().int().nonnegative().default(0),
+  unpaidOrdersCount: z.number().int().nonnegative().default(0),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

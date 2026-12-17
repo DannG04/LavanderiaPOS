@@ -131,6 +131,7 @@ export type UrgentOrderRow = z.infer<typeof urgentOrderRowSchema>;
 export const operationsHealthSchema = z.object({
   inProgressBalanceCents: z.number().int().nonnegative(),
   readyBalanceCents: z.number().int().nonnegative(),
+  deliveredBalanceCents: z.number().int().nonnegative().default(0),
   totalReceivablesCents: z.number().int().nonnegative(),
   avgTurnaroundHours: z.number().int().nonnegative().nullable(),
   overdueDueCount: z.number().int().nonnegative(),

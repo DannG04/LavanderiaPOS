@@ -1,4 +1,4 @@
-import { ArrowRight, Check, CreditCard, Printer, Tag, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CreditCard, Printer, Tag, X } from "lucide-react";
 import { type SubmitEvent, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -91,14 +91,28 @@ function OrderDetailContent({ order, onClose }: { order: OrderDetail; onClose: (
     order.balanceCents > 0 ? formatCentsInput(order.balanceCents) : "",
   );
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [confirmCreditDelivery, setConfirmCreditDelivery] = useState(false);
 
   const currentStepIndex = ORDER_STATUS_SEQUENCE.indexOf(order.status);
   const nextStatus = NEXT_ORDER_STATUS[order.status];
-  const deliveryBlockedByBalance = nextStatus === "delivered" && order.balanceCents > 0;
+  const needsCreditDelivery = nextStatus === "delivered" && order.balanceCents > 0;
 
   const handleAdvanceStatus = () => {
-    if (!nextStatus || deliveryBlockedByBalance) return;
+    if (!nextStatus) return;
+    if (needsCreditDelivery) {
+      setConfirmCreditDelivery(true);
+      return;
+    }
     updateStatus.mutate({ id: order.id, status: nextStatus });
+  };
+
+  const handleConfirmCreditDelivery = () => {
+    updateStatus.mutate(
+      { id: order.id, status: "delivered", allowUnpaid: true },
+      {
+        onSuccess: () => setConfirmCreditDelivery(false),
+      },
+    );
   };
 
   const handleAddPayment = (event: SubmitEvent<HTMLFormElement>) => {
@@ -182,27 +196,94 @@ function OrderDetailContent({ order, onClose }: { order: OrderDetail; onClose: (
           </ol>
 
           {nextStatus ? (
-            <div className="flex flex-col gap-1.5">
-              <Button
-                type="button"
-                size="lg"
-                className="h-10 w-full"
-                onClick={handleAdvanceStatus}
-                disabled={updateStatus.isPending || deliveryBlockedByBalance}
-              >
-                {updateStatus.isPending
-                  ? "Actualizando…"
-                  : NEXT_STATUS_ACTION_LABELS[
-                      order.status as Exclude<typeof order.status, "delivered">
-                    ]}
-                <ArrowRight data-icon="inline-end" />
-              </Button>
-              {deliveryBlockedByBalance ? (
-                <p className="text-xs text-muted-foreground">
-                  Liquida el saldo pendiente ({formatCents(order.balanceCents)}) para poder entregar
-                  la orden.
+            <div className="flex flex-col gap-2">
+              {needsCreditDelivery && confirmCreditDelivery ? (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirmar entrega con adeudo"
+                  className="flex flex-col gap-2.5 rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 text-amber-950"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-semibold">Entregar orden con adeudo pendiente</p>
+                      <p className="mt-0.5 text-amber-900">
+                        Quedará un saldo por cobrar de{" "}
+                        <strong className="tabular-nums">{formatCents(order.balanceCents)}</strong>.
+                        Podrás registrar el pago después desde esta orden o en la sección de
+                        adeudos.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 flex-1 bg-amber-700 text-white hover:bg-amber-800"
+                      onClick={handleConfirmCreditDelivery}
+                      disabled={updateStatus.isPending}
+                    >
+                      {updateStatus.isPending ? "Entregando…" : "Confirmar entrega con adeudo"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 bg-background"
+                      onClick={() => setConfirmCreditDelivery(false)}
+                      disabled={updateStatus.isPending}
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant={needsCreditDelivery ? "outline" : "default"}
+                    size="lg"
+                    className={cn(
+                      "h-10 w-full",
+                      needsCreditDelivery &&
+                        "border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-100/80",
+                    )}
+                    onClick={handleAdvanceStatus}
+                    disabled={updateStatus.isPending}
+                  >
+                    {updateStatus.isPending
+                      ? "Actualizando…"
+                      : needsCreditDelivery
+                        ? "Entregar con adeudo (fiado)"
+                        : NEXT_STATUS_ACTION_LABELS[
+                            order.status as Exclude<typeof order.status, "delivered">
+                          ]}
+                    <ArrowRight data-icon="inline-end" />
+                  </Button>
+                  {needsCreditDelivery ? (
+                    <p className="text-xs text-muted-foreground">
+                      Saldo pendiente de{" "}
+                      <span className="font-medium text-amber-800 tabular-nums">
+                        {formatCents(order.balanceCents)}
+                      </span>
+                      . Cobra abajo antes de entregar o entrégala a crédito para cobrar después.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : order.balanceCents > 0 ? (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/80 px-3 py-2.5 text-xs text-amber-950">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
+              <div>
+                <p className="font-semibold">
+                  Entregada con adeudo pendiente ({formatCents(order.balanceCents)})
                 </p>
-              ) : null}
+                <p className="mt-0.5 text-amber-900">
+                  Registra un abono o liquida el saldo en la sección de pagos cuando el cliente
+                  pague.
+                </p>
+              </div>
             </div>
           ) : (
             <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs font-medium text-sky-900">

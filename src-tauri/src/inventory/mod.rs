@@ -496,8 +496,8 @@ mod tests {
             },
         )
         .unwrap();
-        orders::update_status(&conn, created.summary.id, OrderStatus::InProgress).unwrap();
-        orders::update_status(&conn, created.summary.id, OrderStatus::Ready).unwrap();
+        orders::update_status(&conn, created.summary.id, OrderStatus::InProgress, false).unwrap();
+        orders::update_status(&conn, created.summary.id, OrderStatus::Ready, false).unwrap();
         (conn, admin_id, created.summary.id)
     }
 
@@ -569,7 +569,11 @@ mod tests {
         .unwrap();
 
         assert!(matches!(
-            orders::update_status(&conn, order_id, OrderStatus::Delivered),
+            orders::update_status(&conn, order_id, OrderStatus::Delivered, false),
+            Err(AppError::InvalidTransition)
+        ));
+        assert!(matches!(
+            orders::update_status(&conn, order_id, OrderStatus::Delivered, true),
             Err(AppError::InvalidTransition)
         ));
 

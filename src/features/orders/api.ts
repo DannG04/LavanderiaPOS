@@ -15,19 +15,20 @@ import {
 
 export const orderKeys = {
   all: ["orders"] as const,
-  list: (query: string, status: OrderStatus | null) =>
-    ["orders", "list", { query, status }] as const,
+  list: (query: string, status: OrderStatus | null, onlyWithBalance: boolean) =>
+    ["orders", "list", { query, status, onlyWithBalance }] as const,
   detail: (id: number) => ["orders", "detail", id] as const,
 };
 
-export function useOrders(query: string, status: OrderStatus | null) {
+export function useOrders(query: string, status: OrderStatus | null, onlyWithBalance = false) {
   const trimmed = query.trim();
   return useQuery({
-    queryKey: orderKeys.list(trimmed, status),
+    queryKey: orderKeys.list(trimmed, status, onlyWithBalance),
     queryFn: () =>
       call("list_orders", z.array(orderSummarySchema), {
         query: trimmed || null,
         status,
+        ...(onlyWithBalance ? { onlyWithBalance: true } : {}),
       }),
   });
 }
@@ -59,6 +60,7 @@ export function useCreateOrder() {
       queryClient.setQueryData(orderKeys.detail(detail.id), detail);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
         queryClient.invalidateQueries({ queryKey: ["inventory"] }),
         queryClient.invalidateQueries({ queryKey: ["reports"] }),
         queryClient.invalidateQueries({ queryKey: ["cash"] }),
@@ -70,12 +72,25 @@ export function useCreateOrder() {
 export function useUpdateOrderStatus() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, status }: { id: number; status: OrderStatus }) =>
-      call("update_order_status", orderDetailSchema, { id, status }),
+    mutationFn: ({
+      id,
+      status,
+      allowUnpaid,
+    }: {
+      id: number;
+      status: OrderStatus;
+      allowUnpaid?: boolean;
+    }) =>
+      call("update_order_status", orderDetailSchema, {
+        id,
+        status,
+        ...(allowUnpaid ? { allowUnpaid: true } : {}),
+      }),
     onSuccess: (updated) => {
       queryClient.setQueryData(orderKeys.detail(updated.id), updated);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
         queryClient.invalidateQueries({ queryKey: ["inventory"] }),
         queryClient.invalidateQueries({ queryKey: ["reports"] }),
         queryClient.invalidateQueries({ queryKey: ["cash"] }),
@@ -98,6 +113,7 @@ export function useAddOrderPayment() {
       queryClient.setQueryData(orderKeys.detail(detail.id), detail);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
         queryClient.invalidateQueries({ queryKey: ["inventory"] }),
         queryClient.invalidateQueries({ queryKey: ["reports"] }),
         queryClient.invalidateQueries({ queryKey: ["cash"] }),

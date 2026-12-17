@@ -327,6 +327,13 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                       {selectedCustomer.phone}
                     </p>
                   ) : null}
+                  {selectedCustomer.pendingBalanceCents > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-amber-800 tabular-nums">
+                      Adeudo previo: {formatCents(selectedCustomer.pendingBalanceCents)} (
+                      {selectedCustomer.unpaidOrdersCount}{" "}
+                      {selectedCustomer.unpaidOrdersCount === 1 ? "orden" : "órdenes"})
+                    </p>
+                  ) : null}
                 </div>
                 <Button
                   type="button"
@@ -500,11 +507,18 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-muted/50"
                           >
                             <span className="truncate font-medium">{customer.name}</span>
-                            {customer.phone ? (
-                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                {customer.phone}
-                              </span>
-                            ) : null}
+                            <div className="flex shrink-0 items-center gap-2">
+                              {customer.pendingBalanceCents > 0 ? (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 tabular-nums">
+                                  Debe {formatCents(customer.pendingBalanceCents)}
+                                </span>
+                              ) : null}
+                              {customer.phone ? (
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                  {customer.phone}
+                                </span>
+                              ) : null}
+                            </div>
                           </button>
                         </li>
                       ))}

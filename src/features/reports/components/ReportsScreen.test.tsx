@@ -117,7 +117,8 @@ const SAMPLE_REPORT: ReportsSnapshot = {
   operations: {
     inProgressBalanceCents: 4000,
     readyBalanceCents: 5000,
-    totalReceivablesCents: 9000,
+    deliveredBalanceCents: 2500,
+    totalReceivablesCents: 11500,
     avgTurnaroundHours: 24,
     overdueDueCount: 1,
     dueTodayCount: 0,

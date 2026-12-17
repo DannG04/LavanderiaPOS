@@ -44,6 +44,7 @@ export function useDisposeUnclaimedOrder() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: inventoryKeys.all }),
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
       ]),
   });
 }
@@ -56,6 +57,7 @@ export function useRestoreUnclaimedOrder() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: inventoryKeys.all }),
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
       ]),
   });
 }
