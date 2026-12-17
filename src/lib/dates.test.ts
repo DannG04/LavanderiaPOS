@@ -1,4 +1,4 @@
-import { formatLocalDateTime, localDateTimeInputToIso } from "./dates";
+import { formatLocalDateTime, isoToLocalDateTimeInput, localDateTimeInputToIso } from "./dates";
 
 describe("localDateTimeInputToIso", () => {
   it("converts a datetime-local value to an ISO-8601 UTC string", () => {
@@ -29,5 +29,14 @@ describe("formatLocalDateTime", () => {
 
   it("returns the input unchanged if not parseable", () => {
     expect(formatLocalDateTime("invalid")).toBe("invalid");
+  });
+});
+
+describe("isoToLocalDateTimeInput", () => {
+  it("round-trips a datetime-local string through UTC ISO", () => {
+    const iso = localDateTimeInputToIso("2026-06-15T14:30");
+    expect(isoToLocalDateTimeInput(iso)).toBe("2026-06-15T14:30");
+    expect(isoToLocalDateTimeInput(null)).toBe("");
+    expect(isoToLocalDateTimeInput("not-a-date")).toBe("");
   });
 });

@@ -11,7 +11,7 @@ export const customerKeys = {
     ["customers", "list", { query, includeInactive }] as const,
 };
 
-export function useCustomers(query: string, includeInactive: boolean) {
+export function useCustomers(query: string, includeInactive: boolean, enabled = true) {
   const trimmed = query.trim();
   return useQuery({
     queryKey: customerKeys.list(trimmed, includeInactive),
@@ -20,6 +20,7 @@ export function useCustomers(query: string, includeInactive: boolean) {
         query: trimmed || null,
         includeInactive,
       }),
+    enabled,
   });
 }
 

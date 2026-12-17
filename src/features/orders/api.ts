@@ -11,6 +11,7 @@ import {
   type OrderStatus,
   orderSummarySchema,
   type PaymentPayload,
+  type UpdateOrderPayload,
 } from "./schemas";
 
 export const orderKeys = {
@@ -58,6 +59,24 @@ export function useCreateOrder() {
         hardwareActions.notifyDrawerStatus(drawer, "payment");
       }
       queryClient.setQueryData(orderKeys.detail(detail.id), detail);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ["customers"] }),
+        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
+        queryClient.invalidateQueries({ queryKey: ["reports"] }),
+        queryClient.invalidateQueries({ queryKey: ["cash"] }),
+      ]);
+    },
+  });
+}
+
+export function useUpdateOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: number; input: UpdateOrderPayload }) =>
+      call("update_order", orderDetailSchema, { id, input }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(orderKeys.detail(updated.id), updated);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: orderKeys.all }),
         queryClient.invalidateQueries({ queryKey: ["customers"] }),

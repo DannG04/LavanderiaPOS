@@ -24,12 +24,20 @@ pub enum AppError {
     NotFound,
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    #[error("active customer with this name already exists")]
+    DuplicateCustomerName,
+    #[error("active customer with this phone already exists")]
+    DuplicateCustomerPhone,
     #[error("order has pending balance")]
     UnpaidOrder,
     #[error("invalid order status transition")]
     InvalidTransition,
     #[error("payment exceeds pending balance")]
     PaymentExceedsBalance,
+    #[error("order can only be modified while received or in progress")]
+    OrderNotEditable,
+    #[error("order total cannot be lower than already paid amount")]
+    TotalBelowPaid,
     #[error("cash register is closed")]
     CashRegisterClosed,
     #[error("cash register is already open")]
@@ -54,9 +62,13 @@ impl AppError {
             Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::DuplicateCustomerName => "duplicate_customer_name",
+            Self::DuplicateCustomerPhone => "duplicate_customer_phone",
             Self::UnpaidOrder => "unpaid_order",
             Self::InvalidTransition => "invalid_transition",
             Self::PaymentExceedsBalance => "payment_exceeds_balance",
+            Self::OrderNotEditable => "order_not_editable",
+            Self::TotalBelowPaid => "total_below_paid",
             Self::CashRegisterClosed => "cash_register_closed",
             Self::CashRegisterAlreadyOpen => "cash_register_already_open",
             Self::SetupAlreadyDone => "setup_already_done",
@@ -135,6 +147,22 @@ mod tests {
         assert_eq!(
             serde_json::to_value(AppError::CashRegisterAlreadyOpen).unwrap()["kind"],
             "cash_register_already_open"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::DuplicateCustomerName).unwrap()["kind"],
+            "duplicate_customer_name"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::DuplicateCustomerPhone).unwrap()["kind"],
+            "duplicate_customer_phone"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::OrderNotEditable).unwrap()["kind"],
+            "order_not_editable"
+        );
+        assert_eq!(
+            serde_json::to_value(AppError::TotalBelowPaid).unwrap()["kind"],
+            "total_below_paid"
         );
     }
 }

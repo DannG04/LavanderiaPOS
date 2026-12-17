@@ -5,6 +5,7 @@ use crate::error::{AppError, AppResult};
 use crate::hardware::printer::{self, DrawerStatus};
 use crate::orders::{
     self, CreateOrderInput, OrderDetail, OrderStatus, OrderSummary, PaymentInput, PaymentMethod,
+    UpdateOrderInput,
 };
 use crate::state::AppState;
 
@@ -75,6 +76,17 @@ pub async fn create_order(
     };
 
     Ok(OrderActionResult { order, drawer })
+}
+
+#[tauri::command]
+pub fn update_order(
+    state: State<'_, AppState>,
+    id: i64,
+    input: UpdateOrderInput,
+) -> AppResult<OrderDetail> {
+    state.require_user()?;
+    let mut conn = state.db()?;
+    orders::update(&mut conn, id, &input)
 }
 
 #[tauri::command]

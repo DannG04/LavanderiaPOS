@@ -247,6 +247,7 @@ describe("OrdersScreen", () => {
 
     await user.click(await screen.findByText("ORD-0001"));
     const detail = await screen.findByRole("complementary", { name: "Detalle de orden" });
+    expect(within(detail).queryByRole("button", { name: "Modificar" })).not.toBeInTheDocument();
 
     // Ready order with $50.00 balance offers credit delivery with confirmation
     await user.click(
@@ -375,5 +376,273 @@ describe("OrdersScreen", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Agregar" }));
     expect(within(panel).getByText("3.5 kg × $28.00 / kg")).toBeInTheDocument();
+  });
+
+  it("allows removing mistaken items or clearing all items before submitting an order", async () => {
+    const user = userEvent.setup();
+    const pieceService: Service = {
+      ...SAMPLE_SERVICE,
+      id: 11,
+      name: "Planchado",
+      pricingType: "piece",
+      priceCents: 1500,
+    };
+
+    mockedInvoke.mockImplementation((cmd) => {
+      if (cmd === "list_orders") return Promise.resolve([]);
+      if (cmd === "list_customers") return Promise.resolve([SAMPLE_CUSTOMER]);
+      if (cmd === "list_services") return Promise.resolve([SAMPLE_SERVICE, pieceService]);
+      if (cmd === "get_scale_config") {
+        return Promise.resolve({
+          driver: "manual",
+          portName: "",
+          baudRate: 9600,
+          protocol: "generic",
+          mockGrams: 2500,
+        });
+      }
+      if (cmd === "create_order") return Promise.resolve(makeDetail());
+      if (cmd === "get_order") return Promise.resolve(makeDetail());
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+
+    renderScreen();
+
+    await user.click(await screen.findByRole("button", { name: "Crear primera orden" }));
+    const panel = screen.getByRole("complementary", { name: "Nueva orden" });
+
+    await user.click(await within(panel).findByRole("button", { name: /María López/ }));
+
+    // Add 2.5 kg Lavado por kilo ($70.00)
+    await user.type(within(panel).getByLabelText("Peso (kg)"), "2.5");
+    await user.click(within(panel).getByRole("button", { name: "Agregar" }));
+
+    // Add mistaken 3 piezas of Planchado ($45.00) -> total $115.00
+    await user.selectOptions(within(panel).getByLabelText("Servicios"), String(pieceService.id));
+    await user.type(within(panel).getByLabelText("Cantidad (piezas)"), "3");
+    await user.click(within(panel).getByRole("button", { name: "Agregar" }));
+
+    expect(within(panel).getByText("Partidas en la orden (2)")).toBeInTheDocument();
+    expect(within(panel).getByText("$115.00")).toBeInTheDocument();
+
+    // Remove mistaken item via visible Quitar button
+    const removePlanchado = within(panel).getByRole("button", { name: "Quitar Planchado" });
+    expect(removePlanchado).toHaveTextContent("Quitar");
+    await user.click(removePlanchado);
+
+    expect(within(panel).queryByText("3 piezas × $15.00 / pza")).not.toBeInTheDocument();
+    expect(within(panel).getByText("Partidas en la orden (1)")).toBeInTheDocument();
+    expect(within(panel).getAllByText("$70.00").length).toBeGreaterThan(0);
+
+    // Add Planchado again and test clearing all items with "Quitar todo"
+    await user.type(within(panel).getByLabelText("Cantidad (piezas)"), "1");
+    await user.click(within(panel).getByRole("button", { name: "Agregar" }));
+    await user.click(within(panel).getByRole("button", { name: "Quitar todo" }));
+
+    expect(within(panel).queryByText(/Partidas en la orden/)).not.toBeInTheDocument();
+    expect(within(panel).getByText("$0.00")).toBeInTheDocument();
+
+    // Add only the correct service and submit
+    await user.selectOptions(within(panel).getByLabelText("Servicios"), String(SAMPLE_SERVICE.id));
+    await user.type(within(panel).getByLabelText("Peso (kg)"), "2.5");
+    await user.click(within(panel).getByRole("button", { name: "Agregar" }));
+    await user.click(within(panel).getByRole("button", { name: "Crear orden" }));
+
+    expect(mockedInvoke).toHaveBeenCalledWith("create_order", {
+      input: {
+        customerId: 1,
+        items: [{ serviceId: 10, quantityOrGrams: 2500 }],
+        dueAt: null,
+        notes: "",
+        initialPayment: null,
+      },
+    });
+  });
+
+  it("blocks duplicate quick-created customers in NewOrderPanel and lets user select existing", async () => {
+    const user = userEvent.setup();
+    const archivedCustomer: Customer = {
+      ...SAMPLE_CUSTOMER,
+      id: 9,
+      name: "Carlos Ruiz",
+      phone: "9510001122",
+      active: false,
+    };
+
+    mockedInvoke.mockImplementation((cmd, args) => {
+      if (cmd === "list_orders") return Promise.resolve([]);
+      if (cmd === "list_customers") {
+        const { includeInactive } = (args ?? {}) as { includeInactive?: boolean };
+        return Promise.resolve(
+          includeInactive ? [SAMPLE_CUSTOMER, archivedCustomer] : [SAMPLE_CUSTOMER],
+        );
+      }
+      if (cmd === "list_services") return Promise.resolve([SAMPLE_SERVICE]);
+      if (cmd === "get_scale_config") {
+        return Promise.resolve({
+          driver: "manual",
+          portName: "",
+          baudRate: 9600,
+          protocol: "generic",
+          mockGrams: 2500,
+        });
+      }
+      if (cmd === "set_customer_active") {
+        return Promise.resolve({ ...archivedCustomer, active: true });
+      }
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+
+    renderScreen();
+
+    await user.click(await screen.findByRole("button", { name: "Crear primera orden" }));
+    const panel = screen.getByRole("complementary", { name: "Nueva orden" });
+
+    await user.click(within(panel).getByRole("button", { name: "Nuevo cliente" }));
+    await user.type(within(panel).getByLabelText("Nombre"), "MARIA LOPEZ");
+
+    expect(
+      await within(panel).findByText(/Ya existe un cliente activo con este nombre/i),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Guardar y seleccionar" })).toBeDisabled();
+    expect(mockedInvoke).not.toHaveBeenCalledWith("create_customer", expect.anything());
+
+    // One-click select existing active customer
+    await user.click(within(panel).getByRole("button", { name: "Usar este cliente" }));
+    expect(within(panel).getByText("María López")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Cambiar" })).toBeInTheDocument();
+
+    // Switch back and test reactivating an archived match
+    await user.click(within(panel).getByRole("button", { name: "Cambiar" }));
+    await user.click(within(panel).getByRole("button", { name: "Nuevo cliente" }));
+    await user.type(within(panel).getByLabelText("Nombre"), "carlos ruiz");
+
+    expect(
+      await within(panel).findByText(/Existe un cliente archivado con este nombre/i),
+    ).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Reactivar y seleccionar" }));
+
+    expect(mockedInvoke).toHaveBeenCalledWith("set_customer_active", { id: 9, active: true });
+    expect(await within(panel).findByText("Carlos Ruiz")).toBeInTheDocument();
+  });
+
+  it("allows modifying an in_progress order (items and notes), blocks total below paid, and hides edit on ready orders", async () => {
+    const user = userEvent.setup();
+    const pieceService: Service = {
+      ...SAMPLE_SERVICE,
+      id: 11,
+      name: "Planchado",
+      pricingType: "piece",
+      priceCents: 1500,
+    };
+
+    let current = makeDetail({
+      status: "in_progress",
+      totalCents: 7000,
+      paidCents: 2000,
+      balanceCents: 5000,
+      notes: "Nota inicial",
+    });
+
+    mockedInvoke.mockImplementation((cmd, args) => {
+      if (cmd === "list_orders") return Promise.resolve([toSummary(current)]);
+      if (cmd === "get_order") return Promise.resolve(current);
+      if (cmd === "list_customers") return Promise.resolve([SAMPLE_CUSTOMER]);
+      if (cmd === "list_services") return Promise.resolve([SAMPLE_SERVICE, pieceService]);
+      if (cmd === "get_scale_config") {
+        return Promise.resolve({
+          driver: "manual",
+          portName: "",
+          baudRate: 9600,
+          protocol: "generic",
+          mockGrams: 2500,
+        });
+      }
+      if (cmd === "update_order") {
+        const { input } = args as {
+          id: number;
+          input: {
+            customerId: number;
+            items: Array<{ serviceId: number; quantityOrGrams: number }>;
+            dueAt: string | null;
+            notes: string;
+          };
+        };
+        current = {
+          ...current,
+          totalCents: 10000,
+          balanceCents: 8000,
+          itemCount: input.items.length,
+          notes: input.notes,
+          items: [
+            ...current.items,
+            {
+              id: 101,
+              serviceId: pieceService.id,
+              serviceName: pieceService.name,
+              pricingType: "piece",
+              quantityOrGrams: 2,
+              unitPriceCents: 1500,
+              subtotalCents: 3000,
+            },
+          ],
+        };
+        return Promise.resolve(current);
+      }
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+
+    renderScreen();
+
+    await user.click(await screen.findByText("ORD-0001"));
+    const detail = await screen.findByRole("complementary", { name: "Detalle de orden" });
+
+    // Open edit mode for the in_progress order
+    await user.click(await within(detail).findByRole("button", { name: "Modificar" }));
+
+    // Removing the existing $70 item and adding a $15 item (< $20 paid) shows warning and disables save
+    await user.click(within(detail).getByRole("button", { name: "Quitar Lavado por kilo" }));
+    await user.selectOptions(within(detail).getByLabelText("Servicios"), String(pieceService.id));
+    await user.type(within(detail).getByLabelText("Cantidad (piezas)"), "1");
+    await user.click(within(detail).getByRole("button", { name: "Agregar" }));
+
+    expect(
+      within(detail).getByText(/El nuevo total \(\$15\.00\) no puede ser menor a lo ya pagado/i),
+    ).toBeInTheDocument();
+    expect(within(detail).getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+
+    // Replace with valid items: 2.5 kg Lavado ($70) + 2 piezas Planchado ($30) = $100
+    await user.click(within(detail).getByRole("button", { name: "Quitar Planchado" }));
+    await user.selectOptions(within(detail).getByLabelText("Servicios"), String(SAMPLE_SERVICE.id));
+    await user.type(within(detail).getByLabelText("Peso (kg)"), "2.5");
+    await user.click(within(detail).getByRole("button", { name: "Agregar" }));
+
+    await user.selectOptions(within(detail).getByLabelText("Servicios"), String(pieceService.id));
+    await user.type(within(detail).getByLabelText("Cantidad (piezas)"), "2");
+    await user.click(within(detail).getByRole("button", { name: "Agregar" }));
+
+    const notesBox = within(detail).getByLabelText("Notas (opcional)");
+    await user.clear(notesBox);
+    await user.type(notesBox, "Se agregaron 2 piezas de planchado");
+
+    await user.click(within(detail).getByRole("button", { name: "Guardar cambios" }));
+
+    expect(mockedInvoke).toHaveBeenCalledWith("update_order", {
+      id: 1,
+      input: {
+        customerId: 1,
+        items: [
+          { serviceId: 10, quantityOrGrams: 2500 },
+          { serviceId: 11, quantityOrGrams: 2 },
+        ],
+        dueAt: null,
+        notes: "Se agregaron 2 piezas de planchado",
+      },
+    });
+
+    expect(
+      await within(detail).findByText("Se agregaron 2 piezas de planchado"),
+    ).toBeInTheDocument();
+    expect(within(detail).getByText("$100.00")).toBeInTheDocument();
   });
 });

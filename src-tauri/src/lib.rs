@@ -57,6 +57,7 @@ pub fn run() {
             commands::orders::list_orders,
             commands::orders::get_order,
             commands::orders::create_order,
+            commands::orders::update_order,
             commands::orders::update_order_status,
             commands::orders::add_order_payment,
             commands::hardware::get_printer_config,

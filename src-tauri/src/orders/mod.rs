@@ -1,5 +1,7 @@
 //! Laundry orders, line items, and payments domain logic.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +53,10 @@ impl OrderStatus {
                 | (Self::InProgress, Self::Ready)
                 | (Self::Ready, Self::Delivered)
         )
+    }
+
+    fn is_editable(self) -> bool {
+        matches!(self, Self::Received | Self::InProgress)
     }
 }
 
@@ -159,6 +165,17 @@ pub struct CreateOrderInput {
     pub notes: String,
     #[serde(default)]
     pub initial_payment: Option<PaymentInput>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateOrderInput {
+    pub customer_id: i64,
+    pub items: Vec<OrderItemInput>,
+    #[serde(default)]
+    pub due_at: Option<String>,
+    #[serde(default)]
+    pub notes: String,
 }
 
 /// Computes a line item subtotal in integer cents using exact integer math.
@@ -592,6 +609,137 @@ pub fn create(
 
     tx.commit()?;
     get(conn, order_id)
+}
+
+pub fn update(conn: &mut Connection, id: i64, input: &UpdateOrderInput) -> AppResult<OrderDetail> {
+    if input.items.is_empty() || input.items.len() > MAX_ORDER_ITEMS {
+        return Err(AppError::Validation(
+            "order must contain between 1 and 100 items",
+        ));
+    }
+
+    let notes = input.notes.trim();
+    if notes.chars().count() > NOTES_MAX_LEN {
+        return Err(AppError::Validation("notes must be at most 500 characters"));
+    }
+
+    let due_at = input
+        .due_at
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(due) = due_at
+        && due.chars().count() > DUE_AT_MAX_LEN
+    {
+        return Err(AppError::Validation("invalid due date"));
+    }
+
+    let tx = conn.transaction()?;
+    let summary = load_summary(&tx, id)?;
+    if !summary.status.is_editable() {
+        return Err(AppError::OrderNotEditable);
+    }
+
+    if input.customer_id != summary.customer_id {
+        let customer_active: Option<i64> = tx
+            .query_row(
+                "SELECT active FROM customers WHERE id = ?1",
+                params![input.customer_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if customer_active != Some(1) {
+            return Err(AppError::Validation("customer must exist and be active"));
+        }
+    }
+
+    let existing_items = load_items(&tx, id)?;
+    let mut existing_snapshots: HashMap<i64, (String, PricingType, i64)> =
+        HashMap::with_capacity(existing_items.len());
+    for item in existing_items {
+        existing_snapshots.entry(item.service_id).or_insert((
+            item.service_name,
+            item.pricing_type,
+            item.unit_price_cents,
+        ));
+    }
+
+    let mut prepared_items = Vec::with_capacity(input.items.len());
+    let mut total_cents: i64 = 0;
+
+    for item in &input.items {
+        let (service_name, pricing_type, unit_price_cents) =
+            if let Some((name, ptype, price)) = existing_snapshots.get(&item.service_id) {
+                (name.clone(), *ptype, *price)
+            } else {
+                let service_row: Option<(String, String, i64, i64)> = tx
+                .query_row(
+                    "SELECT name, pricing_type, price_cents, active FROM services WHERE id = ?1",
+                    params![item.service_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()?;
+                let (name, pricing_type_raw, price_cents, active) =
+                    service_row.ok_or(AppError::Validation("service must exist and be active"))?;
+                if active == 0 {
+                    return Err(AppError::Validation("service must exist and be active"));
+                }
+                (name, PricingType::parse(&pricing_type_raw)?, price_cents)
+            };
+
+        let subtotal_cents =
+            calculate_item_subtotal_cents(pricing_type, item.quantity_or_grams, unit_price_cents)?;
+
+        total_cents = total_cents
+            .checked_add(subtotal_cents)
+            .filter(|&sum| sum <= MAX_ORDER_TOTAL_CENTS)
+            .ok_or(AppError::Validation("order total exceeds maximum allowed"))?;
+
+        prepared_items.push(PreparedItem {
+            service_id: item.service_id,
+            service_name,
+            pricing_type,
+            quantity_or_grams: item.quantity_or_grams,
+            unit_price_cents,
+            subtotal_cents,
+        });
+    }
+
+    if total_cents < summary.paid_cents {
+        return Err(AppError::TotalBelowPaid);
+    }
+
+    tx.execute("DELETE FROM order_items WHERE order_id = ?1", params![id])?;
+    for item in &prepared_items {
+        tx.execute(
+            "INSERT INTO order_items
+             (order_id, service_id, service_name, pricing_type, quantity_or_grams, unit_price_cents, subtotal_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                item.service_id,
+                item.service_name,
+                item.pricing_type.as_str(),
+                item.quantity_or_grams,
+                item.unit_price_cents,
+                item.subtotal_cents,
+            ],
+        )?;
+    }
+
+    tx.execute(
+        "UPDATE orders
+         SET customer_id = ?1,
+             total_cents = ?2,
+             due_at = ?3,
+             notes = ?4,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?5",
+        params![input.customer_id, total_cents, due_at, notes, id],
+    )?;
+
+    tx.commit()?;
+    get(conn, id)
 }
 
 pub fn update_status(
@@ -1194,5 +1342,228 @@ mod tests {
             get_by_folio(&conn, "   "),
             Err(AppError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn update_modifies_received_and_in_progress_orders_and_recalculates_totals() {
+        let (mut conn, user_id, customer_id, kg_id, piece_id) = seed_fixture();
+        let other_customer = customers::create(
+            &conn,
+            &CustomerInput {
+                name: "Luis Gómez".into(),
+                phone: "5599887766".into(),
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+
+        let created = create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: kg_id,
+                    quantity_or_grams: 2500,
+                }],
+                due_at: None,
+                notes: "Original".into(),
+                initial_payment: Some(PaymentInput {
+                    method: PaymentMethod::Cash,
+                    amount_cents: 2000,
+                }),
+            },
+        )
+        .unwrap();
+
+        update_status(&conn, created.summary.id, OrderStatus::InProgress, false).unwrap();
+
+        let updated = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id: other_customer.id,
+                items: vec![
+                    OrderItemInput {
+                        service_id: kg_id,
+                        quantity_or_grams: 3000,
+                    },
+                    OrderItemInput {
+                        service_id: piece_id,
+                        quantity_or_grams: 1,
+                    },
+                ],
+                due_at: Some("2026-07-01T18:00:00.000Z".into()),
+                notes: "  Ajuste en proceso  ".into(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(updated.summary.folio, created.summary.folio);
+        assert_eq!(updated.summary.status, OrderStatus::InProgress);
+        assert_eq!(updated.summary.customer_id, other_customer.id);
+        assert_eq!(updated.summary.customer_name, "Luis Gómez");
+        assert_eq!(updated.summary.total_cents, 3 * 2850 + 12000);
+        assert_eq!(updated.summary.paid_cents, 2000);
+        assert_eq!(updated.summary.balance_cents, 3 * 2850 + 12000 - 2000);
+        assert_eq!(updated.summary.item_count, 2);
+        assert_eq!(
+            updated.summary.due_at.as_deref(),
+            Some("2026-07-01T18:00:00.000Z")
+        );
+        assert_eq!(updated.summary.notes, "Ajuste en proceso");
+        assert_eq!(updated.items.len(), 2);
+    }
+
+    #[test]
+    fn update_rejects_ready_or_delivered_orders_and_totals_below_paid() {
+        let (mut conn, user_id, customer_id, kg_id, piece_id) = seed_fixture();
+
+        let created = create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: piece_id,
+                    quantity_or_grams: 1,
+                }],
+                due_at: None,
+                notes: String::new(),
+                initial_payment: Some(PaymentInput {
+                    method: PaymentMethod::Cash,
+                    amount_cents: 5000,
+                }),
+            },
+        )
+        .unwrap();
+
+        update_status(&conn, created.summary.id, OrderStatus::InProgress, false).unwrap();
+
+        // Total ($28.50) < already paid ($50.00) must be rejected.
+        let below_paid = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: kg_id,
+                    quantity_or_grams: 1000,
+                }],
+                due_at: None,
+                notes: String::new(),
+            },
+        );
+        assert!(matches!(below_paid, Err(AppError::TotalBelowPaid)));
+
+        // Ready orders cannot be modified.
+        update_status(&conn, created.summary.id, OrderStatus::Ready, false).unwrap();
+        let ready_edit = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: piece_id,
+                    quantity_or_grams: 2,
+                }],
+                due_at: None,
+                notes: "Tarde".into(),
+            },
+        );
+        assert!(matches!(ready_edit, Err(AppError::OrderNotEditable)));
+
+        // Delivered orders cannot be modified.
+        update_status(&conn, created.summary.id, OrderStatus::Delivered, true).unwrap();
+        let delivered_edit = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: piece_id,
+                    quantity_or_grams: 2,
+                }],
+                due_at: None,
+                notes: "Entregada".into(),
+            },
+        );
+        assert!(matches!(delivered_edit, Err(AppError::OrderNotEditable)));
+    }
+
+    #[test]
+    fn update_preserves_existing_item_price_snapshot_even_if_service_changed_or_archived() {
+        let (mut conn, user_id, customer_id, kg_id, piece_id) = seed_fixture();
+
+        let created = create(
+            &mut conn,
+            user_id,
+            &CreateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: kg_id,
+                    quantity_or_grams: 1000,
+                }],
+                due_at: None,
+                notes: String::new(),
+                initial_payment: None,
+            },
+        )
+        .unwrap();
+
+        // Archive kg_id after order creation
+        services::set_active(&conn, kg_id, false).unwrap();
+
+        // Keeping kg_id with adjusted weight succeeds using original $28.50/kg snapshot
+        let updated = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id,
+                items: vec![
+                    OrderItemInput {
+                        service_id: kg_id,
+                        quantity_or_grams: 2000,
+                    },
+                    OrderItemInput {
+                        service_id: piece_id,
+                        quantity_or_grams: 1,
+                    },
+                ],
+                due_at: None,
+                notes: String::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.items[0].unit_price_cents, 2850);
+        assert_eq!(updated.items[0].subtotal_cents, 5700);
+        assert_eq!(updated.summary.total_cents, 5700 + 12000);
+
+        // Adding a brand-new archived service is rejected
+        let archived_extra = services::create(
+            &conn,
+            &ServiceInput {
+                name: "Servicio viejo".into(),
+                pricing_type: PricingType::Piece,
+                price_cents: 1000,
+            },
+        )
+        .unwrap();
+        services::set_active(&conn, archived_extra.id, false).unwrap();
+
+        let bad = update(
+            &mut conn,
+            created.summary.id,
+            &UpdateOrderInput {
+                customer_id,
+                items: vec![OrderItemInput {
+                    service_id: archived_extra.id,
+                    quantity_or_grams: 1,
+                }],
+                due_at: None,
+                notes: String::new(),
+            },
+        );
+        assert!(matches!(bad, Err(AppError::Validation(_))));
     }
 }

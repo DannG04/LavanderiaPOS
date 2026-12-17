@@ -44,6 +44,18 @@ describe("errorMessage", () => {
     expect(errorMessage(new IpcError("cash_register_already_open", ""))).toBe(
       "La caja ya se encuentra abierta.",
     );
+    expect(errorMessage(new IpcError("duplicate_customer_name", ""))).toBe(
+      "Ya existe un cliente activo con ese nombre.",
+    );
+    expect(errorMessage(new IpcError("duplicate_customer_phone", ""))).toBe(
+      "Ya existe un cliente activo con ese teléfono.",
+    );
+    expect(errorMessage(new IpcError("order_not_editable", ""))).toBe(
+      "Solo se pueden modificar órdenes recibidas o en proceso.",
+    );
+    expect(errorMessage(new IpcError("total_below_paid", ""))).toBe(
+      "El nuevo total no puede ser menor al monto ya pagado.",
+    );
   });
 
   it("falls back to a generic message", () => {

@@ -215,6 +215,7 @@ export function CustomersScreen() {
           customer={panel.mode === "edit" ? panel.customer : null}
           onClose={() => setPanel({ mode: "closed" })}
           onSaved={() => setPanel({ mode: "closed" })}
+          onSelectExisting={(existing) => setPanel({ mode: "edit", customer: existing })}
         />
       ) : null}
     </div>

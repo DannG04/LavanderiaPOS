@@ -1,4 +1,13 @@
-import { AlertTriangle, ArrowRight, Check, CreditCard, Printer, Tag, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CreditCard,
+  Pencil,
+  Printer,
+  Tag,
+  X,
+} from "lucide-react";
 import { type SubmitEvent, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +28,7 @@ import { useAddOrderPayment, useOrderDetail, useUpdateOrderStatus } from "../api
 import {
   createPaymentFormSchema,
   formatOrderItemQuantity,
+  isOrderEditable,
   NEXT_ORDER_STATUS,
   NEXT_STATUS_ACTION_LABELS,
   ORDER_STATUS_LABELS,
@@ -28,6 +38,7 @@ import {
   type PaymentMethod,
   type PaymentPayload,
 } from "../schemas";
+import { EditOrderForm } from "./EditOrderForm";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 
 const PAYMENT_METHODS: readonly PaymentMethod[] = ["cash", "card", "transfer"];
@@ -39,14 +50,23 @@ interface OrderDetailPanelProps {
 
 export function OrderDetailPanel({ orderId, onClose }: OrderDetailPanelProps) {
   const detailQuery = useOrderDetail(orderId);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        if (editing) {
+          setEditing(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [editing, onClose]);
+
+  const canEdit = detailQuery.isSuccess && isOrderEditable(detailQuery.data.status);
 
   return (
     <aside
@@ -72,14 +92,32 @@ export function OrderDetailPanel({ orderId, onClose }: OrderDetailPanelProps) {
             </p>
           </div>
         </div>
+      ) : editing && canEdit ? (
+        <EditOrderForm
+          order={detailQuery.data}
+          onCancel={() => setEditing(false)}
+          onSaved={() => setEditing(false)}
+        />
       ) : (
-        <OrderDetailContent order={detailQuery.data} onClose={onClose} />
+        <OrderDetailContent
+          order={detailQuery.data}
+          onEdit={canEdit ? () => setEditing(true) : null}
+          onClose={onClose}
+        />
       )}
     </aside>
   );
 }
 
-function OrderDetailContent({ order, onClose }: { order: OrderDetail; onClose: () => void }) {
+function OrderDetailContent({
+  order,
+  onEdit,
+  onClose,
+}: {
+  order: OrderDetail;
+  onEdit: (() => void) | null;
+  onClose: () => void;
+}) {
   const updateStatus = useUpdateOrderStatus();
   const addPayment = useAddOrderPayment();
   const printTicket = usePrintOrderTicket();
@@ -165,9 +203,17 @@ function OrderDetailContent({ order, onClose }: { order: OrderDetail; onClose: (
           <h2 className="text-base font-semibold tracking-tight tabular-nums">{order.folio}</h2>
           <OrderStatusBadge status={order.status} />
         </div>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Cerrar panel">
-          <X />
-        </Button>
+        <div className="flex items-center gap-1">
+          {onEdit ? (
+            <Button type="button" variant="outline" size="sm" className="h-8" onClick={onEdit}>
+              <Pencil data-icon="inline-start" />
+              Modificar
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Cerrar panel">
+            <X />
+          </Button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">

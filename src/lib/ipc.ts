@@ -18,9 +18,13 @@ export type AppErrorKind =
   | "forbidden"
   | "not_found"
   | "conflict"
+  | "duplicate_customer_name"
+  | "duplicate_customer_phone"
   | "unpaid_order"
   | "invalid_transition"
   | "payment_exceeds_balance"
+  | "order_not_editable"
+  | "total_below_paid"
   | "cash_register_closed"
   | "cash_register_already_open"
   | "setup_already_done"
@@ -50,9 +54,13 @@ const KNOWN_KINDS = new Set<string>([
   "forbidden",
   "not_found",
   "conflict",
+  "duplicate_customer_name",
+  "duplicate_customer_phone",
   "unpaid_order",
   "invalid_transition",
   "payment_exceeds_balance",
+  "order_not_editable",
+  "total_below_paid",
   "cash_register_closed",
   "cash_register_already_open",
   "setup_already_done",

@@ -1,4 +1,4 @@
-import { Plus, Scale, Search, Trash2, UserPlus, X } from "lucide-react";
+import { AlertTriangle, Plus, RotateCcw, Scale, Search, Trash2, UserPlus, X } from "lucide-react";
 import { type SubmitEvent, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCashRegisterState } from "@/features/cash/api";
-import { useCreateCustomer, useCustomers } from "@/features/customers/api";
+import { useCreateCustomer, useCustomers, useSetCustomerActive } from "@/features/customers/api";
+import { duplicateReasonLabel, findCustomerDuplicates } from "@/features/customers/duplicates";
 import {
   type Customer,
   CUSTOMER_NAME_MAX,
@@ -71,6 +72,7 @@ interface NewOrderPanelProps {
 export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
   const createOrder = useCreateOrder();
   const createCustomer = useCreateCustomer();
+  const setCustomerActive = useSetCustomerActive();
   const cashStateQuery = useCashRegisterState();
   const scaleConfigQuery = useScaleConfig();
   const readScaleWeight = useReadScaleWeight();
@@ -84,9 +86,20 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
   const [quickCustomerError, setQuickCustomerError] = useState<string | null>(null);
 
   const customersQuery = useCustomers(customerSearch, false);
+  const allCustomersQuery = useCustomers("", true, creatingCustomer);
   const servicesQuery = useServices(false);
   const activeCustomers = customersQuery.data ?? [];
   const activeServices = servicesQuery.data ?? [];
+  const quickDuplicates = creatingCustomer
+    ? findCustomerDuplicates(allCustomersQuery.data ?? [], {
+        name: newCustomerName,
+        phone: newCustomerPhone,
+      })
+    : { exactActive: null, exactArchived: null, similarActive: [] };
+  const quickExactActive = quickDuplicates.exactActive;
+  const quickExactArchived = quickDuplicates.exactArchived;
+  const quickBusy = createCustomer.isPending || setCustomerActive.isPending;
+  const quickBlockedByDuplicate = quickExactActive !== null;
 
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [quantityInput, setQuantityInput] = useState("");
@@ -192,6 +205,16 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
     setErrors((prev) => ({ ...prev, itemEntry: undefined, items: undefined }));
   };
 
+  const selectQuickCustomer = (customer: Customer) => {
+    setSelectedCustomer(customer);
+    setCustomerSearch("");
+    setCreatingCustomer(false);
+    setQuickCustomerError(null);
+    createCustomer.reset();
+    setCustomerActive.reset();
+    setErrors((prev) => ({ ...prev, customerId: undefined }));
+  };
+
   const handleOpenQuickCustomer = () => {
     const trimmed = customerSearch.trim();
     const looksLikePhone = trimmed.length > 0 && /^[\d\s()-]+$/.test(trimmed);
@@ -200,10 +223,12 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
     setNewCustomerNotes("");
     setQuickCustomerError(null);
     createCustomer.reset();
+    setCustomerActive.reset();
     setCreatingCustomer(true);
   };
 
   const handleSaveQuickCustomer = () => {
+    if (quickBlockedByDuplicate) return;
     const parsed = customerFormSchema.safeParse({
       name: newCustomerName,
       phone: newCustomerPhone,
@@ -215,17 +240,28 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
     }
     setQuickCustomerError(null);
     createCustomer.mutate(parsed.data, {
-      onSuccess: (created) => {
-        setSelectedCustomer(created);
-        setCustomerSearch("");
-        setCreatingCustomer(false);
-        setErrors((prev) => ({ ...prev, customerId: undefined }));
-      },
+      onSuccess: (created) => selectQuickCustomer(created),
     });
   };
 
   const handleRemoveItem = (key: number) => {
     setItems((prev) => prev.filter((item) => item.key !== key));
+    setErrors((prev) => ({
+      ...prev,
+      items: undefined,
+      itemEntry: undefined,
+      paymentAmount: undefined,
+    }));
+  };
+
+  const handleClearItems = () => {
+    setItems([]);
+    setErrors((prev) => ({
+      ...prev,
+      items: undefined,
+      itemEntry: undefined,
+      paymentAmount: undefined,
+    }));
   };
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -356,9 +392,11 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                     onClick={() => {
                       setCreatingCustomer(false);
                       setQuickCustomerError(null);
+                      createCustomer.reset();
+                      setCustomerActive.reset();
                     }}
                     className="text-xs text-muted-foreground hover:text-foreground"
-                    disabled={createCustomer.isPending}
+                    disabled={quickBusy}
                   >
                     Cancelar
                   </button>
@@ -377,6 +415,8 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                     onChange={(event) => {
                       setNewCustomerName(event.target.value);
                       setQuickCustomerError(null);
+                      createCustomer.reset();
+                      setCustomerActive.reset();
                     }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
@@ -385,7 +425,7 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                       }
                     }}
                     className="h-9 bg-background"
-                    disabled={createCustomer.isPending}
+                    disabled={quickBusy}
                   />
                 </div>
 
@@ -399,7 +439,12 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                     maxLength={CUSTOMER_PHONE_MAX}
                     placeholder="Ej. 951 248-75-99"
                     value={newCustomerPhone}
-                    onChange={(event) => setNewCustomerPhone(event.target.value)}
+                    onChange={(event) => {
+                      setNewCustomerPhone(event.target.value);
+                      setQuickCustomerError(null);
+                      createCustomer.reset();
+                      setCustomerActive.reset();
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         event.preventDefault();
@@ -407,7 +452,7 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                       }
                     }}
                     className="h-9 bg-background tabular-nums"
-                    disabled={createCustomer.isPending}
+                    disabled={quickBusy}
                   />
                 </div>
 
@@ -428,9 +473,111 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                       }
                     }}
                     className="h-9 bg-background"
-                    disabled={createCustomer.isPending}
+                    disabled={quickBusy}
                   />
                 </div>
+
+                {quickExactActive ? (
+                  <div
+                    role="alert"
+                    className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-background p-2.5 text-xs"
+                  >
+                    <div className="flex items-start gap-2 text-destructive">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                      <div>
+                        <p className="font-semibold">
+                          Ya existe un cliente activo con{" "}
+                          {duplicateReasonLabel(quickExactActive.reason)}.
+                        </p>
+                        <p className="mt-0.5 text-foreground">
+                          {quickExactActive.customer.name}
+                          {quickExactActive.customer.phone
+                            ? ` · ${quickExactActive.customer.phone}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-full text-xs"
+                      onClick={() => selectQuickCustomer(quickExactActive.customer)}
+                      disabled={quickBusy}
+                    >
+                      Usar este cliente
+                    </Button>
+                  </div>
+                ) : quickExactArchived ? (
+                  <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle
+                        className="mt-0.5 size-4 shrink-0 text-amber-700"
+                        aria-hidden
+                      />
+                      <div>
+                        <p className="font-semibold">
+                          Existe un cliente archivado con{" "}
+                          {duplicateReasonLabel(quickExactArchived.reason)}.
+                        </p>
+                        <p className="mt-0.5 text-amber-900">
+                          {quickExactArchived.customer.name}
+                          {quickExactArchived.customer.phone
+                            ? ` · ${quickExactArchived.customer.phone}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 w-full border-amber-300 bg-background text-xs text-amber-950 hover:bg-amber-100"
+                      onClick={() =>
+                        setCustomerActive.mutate(
+                          { id: quickExactArchived.customer.id, active: true },
+                          { onSuccess: (reactivated) => selectQuickCustomer(reactivated) },
+                        )
+                      }
+                      disabled={quickBusy}
+                    >
+                      <RotateCcw data-icon="inline-start" />
+                      Reactivar y seleccionar
+                    </Button>
+                  </div>
+                ) : quickDuplicates.similarActive.length > 0 ? (
+                  <div className="flex flex-col gap-1.5 rounded-lg border bg-background p-2.5 text-xs">
+                    <p className="font-medium text-muted-foreground">
+                      Posibles clientes ya registrados:
+                    </p>
+                    <ul className="divide-y rounded-md border">
+                      {quickDuplicates.similarActive.map((match) => (
+                        <li
+                          key={match.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-foreground">{match.name}</p>
+                            {match.phone ? (
+                              <p className="text-[11px] text-muted-foreground tabular-nums">
+                                {match.phone}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => selectQuickCustomer(match)}
+                            disabled={quickBusy}
+                          >
+                            Usar
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
 
                 {quickCustomerError ? (
                   <p role="alert" className="text-xs text-destructive">
@@ -438,9 +585,9 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                   </p>
                 ) : null}
 
-                {createCustomer.isError ? (
+                {createCustomer.isError || setCustomerActive.isError ? (
                   <p role="alert" className="text-xs text-destructive">
-                    {errorMessage(createCustomer.error)}
+                    {errorMessage(createCustomer.error ?? setCustomerActive.error)}
                   </p>
                 ) : null}
 
@@ -449,7 +596,7 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
                   size="sm"
                   className="h-8 w-full"
                   onClick={handleSaveQuickCustomer}
-                  disabled={createCustomer.isPending}
+                  disabled={quickBusy || quickBlockedByDuplicate}
                 >
                   <UserPlus data-icon="inline-start" />
                   {createCustomer.isPending ? "Guardando cliente…" : "Guardar y seleccionar"}
@@ -646,35 +793,60 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
             )}
 
             {items.length > 0 ? (
-              <ul className="divide-y rounded-lg border bg-background">
-                {items.map((item) => (
-                  <li key={item.key} className="flex items-center justify-between gap-2 px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{item.service.name}</p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {formatOrderItemQuantity(item.service.pricingType, item.quantityOrGrams)} ×{" "}
-                        {formatCents(item.service.priceCents)} /{" "}
-                        {PRICING_UNIT_SHORT[item.service.pricingType]}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-sm font-medium tabular-nums">
-                        {formatCents(item.subtotalCents)}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Quitar ${item.service.name}`}
-                        onClick={() => handleRemoveItem(item.key)}
-                        disabled={busy}
-                      >
-                        <Trash2 className="size-3.5 text-muted-foreground" />
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    Partidas en la orden ({items.length})
+                  </span>
+                  {items.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={handleClearItems}
+                      disabled={busy}
+                    >
+                      <Trash2 data-icon="inline-start" />
+                      Quitar todo
+                    </Button>
+                  ) : null}
+                </div>
+                <ul className="divide-y rounded-lg border bg-background">
+                  {items.map((item) => (
+                    <li
+                      key={item.key}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{item.service.name}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {formatOrderItemQuantity(item.service.pricingType, item.quantityOrGrams)}{" "}
+                          × {formatCents(item.service.priceCents)} /{" "}
+                          {PRICING_UNIT_SHORT[item.service.pricingType]}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="text-sm font-medium tabular-nums">
+                          {formatCents(item.subtotalCents)}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="xs"
+                          aria-label={`Quitar ${item.service.name}`}
+                          title="Quitar servicio de la orden"
+                          onClick={() => handleRemoveItem(item.key)}
+                          disabled={busy}
+                        >
+                          <Trash2 data-icon="inline-start" />
+                          Quitar
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
 
             {errors.items ? (
@@ -687,7 +859,22 @@ export function NewOrderPanel({ onClose, onCreated }: NewOrderPanelProps) {
           {/* Due date & notes */}
           <div className="grid grid-cols-1 gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="order-due-at">Fecha de entrega (opcional)</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="order-due-at">Fecha de entrega (opcional)</Label>
+                {dueAt ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDueAt("");
+                      setErrors((prev) => ({ ...prev, dueAt: undefined }));
+                    }}
+                    disabled={busy}
+                    className="text-xs text-muted-foreground hover:text-destructive"
+                  >
+                    Quitar fecha
+                  </button>
+                ) : null}
+              </div>
               <Input
                 id="order-due-at"
                 type="datetime-local"

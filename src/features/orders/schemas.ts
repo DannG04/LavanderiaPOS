@@ -109,12 +109,23 @@ export interface PaymentPayload {
   amountCents: number;
 }
 
+export function isOrderEditable(status: OrderStatus): boolean {
+  return status === "received" || status === "in_progress";
+}
+
 export interface CreateOrderPayload {
   customerId: number;
   items: OrderItemPayload[];
   dueAt: string | null;
   notes: string;
   initialPayment: PaymentPayload | null;
+}
+
+export interface UpdateOrderPayload {
+  customerId: number;
+  items: OrderItemPayload[];
+  dueAt: string | null;
+  notes: string;
 }
 
 export type InitialPaymentMode = "none" | "deposit" | "full";
@@ -197,6 +208,45 @@ export const createOrderFormSchema = z
       initialPayment,
     };
   });
+
+export const updateOrderFormSchema = z
+  .object({
+    customerId: z.number().int().positive().nullable(),
+    items: z
+      .array(
+        z.object({
+          serviceId: z.number().int().positive(),
+          quantityOrGrams: z.number().int().positive(),
+        }),
+      )
+      .min(1, "Agrega al menos un servicio a la orden.")
+      .max(MAX_ORDER_ITEMS, `Máximo ${MAX_ORDER_ITEMS} partidas por orden.`),
+    dueAt: z.string(),
+    notes: z.string().trim().max(ORDER_NOTES_MAX, `Máximo ${ORDER_NOTES_MAX} caracteres.`),
+  })
+  .superRefine((data, ctx) => {
+    if (data.customerId === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["customerId"],
+        message: "Selecciona un cliente.",
+      });
+    }
+
+    if (data.dueAt.trim().length > 0 && localDateTimeInputToIso(data.dueAt) === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["dueAt"],
+        message: "Fecha de entrega inválida.",
+      });
+    }
+  })
+  .transform((data): UpdateOrderPayload => ({
+    customerId: data.customerId ?? 0,
+    items: data.items,
+    dueAt: data.dueAt.trim().length > 0 ? localDateTimeInputToIso(data.dueAt) : null,
+    notes: data.notes,
+  }));
 
 export function createPaymentFormSchema(balanceCents: number) {
   return z

@@ -136,4 +136,78 @@ describe("CustomersScreen", () => {
     expect(screen.getByText("Carlos Ruiz")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cobrar" })).toBeInTheDocument();
   });
+
+  it("blocks registering a duplicate customer by name or phone and lets user edit existing", async () => {
+    const user = userEvent.setup();
+    mockedInvoke.mockImplementation((cmd) => {
+      if (cmd === "list_customers") return Promise.resolve([SAMPLE_CUSTOMER]);
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+
+    renderScreen();
+
+    await screen.findByText("María López");
+    await user.click(screen.getByRole("button", { name: "Nuevo cliente" }));
+    const panel = screen.getByRole("complementary", { name: "Nuevo cliente" });
+
+    // Duplicate by normalized name (case + accent insensitive)
+    await user.type(within(panel).getByLabelText("Nombre"), "maria lopez");
+    expect(
+      await within(panel).findByText(/Ya existe un cliente activo con este nombre/i),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Guardar cliente" })).toBeDisabled();
+
+    // Clear name and enter a different name with the same phone formatted differently
+    await user.clear(within(panel).getByLabelText("Nombre"));
+    await user.type(within(panel).getByLabelText("Nombre"), "Otra Persona");
+    await user.type(within(panel).getByLabelText("Teléfono"), "55 1234-5678");
+    expect(
+      await within(panel).findByText(/Ya existe un cliente activo con este teléfono/i),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Guardar cliente" })).toBeDisabled();
+    expect(mockedInvoke).not.toHaveBeenCalledWith("create_customer", expect.anything());
+
+    // Clicking "Editar cliente existente" switches panel to edit María López
+    await user.click(within(panel).getByRole("button", { name: "Editar cliente existente" }));
+    const editPanel = await screen.findByRole("complementary", { name: "Editar cliente" });
+    expect(within(editPanel).getByLabelText("Nombre")).toHaveValue("María López");
+  });
+
+  it("offers reactivating an archived customer instead of creating a duplicate", async () => {
+    const user = userEvent.setup();
+    const archived: Customer = {
+      ...SAMPLE_CUSTOMER,
+      id: 9,
+      name: "Ana Torres",
+      phone: "9511002030",
+      active: false,
+    };
+    let stored: Customer[] = [archived];
+    mockedInvoke.mockImplementation((cmd, args) => {
+      if (cmd === "list_customers") {
+        const { includeInactive } = (args ?? {}) as { includeInactive?: boolean };
+        return Promise.resolve(includeInactive ? stored : stored.filter((c) => c.active));
+      }
+      if (cmd === "set_customer_active") {
+        stored = [{ ...archived, active: true }];
+        return Promise.resolve(stored[0]);
+      }
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+
+    renderScreen();
+
+    await screen.findByText("Aún no hay clientes");
+    await user.click(screen.getByRole("button", { name: "Agregar primer cliente" }));
+    const panel = screen.getByRole("complementary", { name: "Nuevo cliente" });
+
+    await user.type(within(panel).getByLabelText("Nombre"), "ana torres");
+    expect(
+      await within(panel).findByText(/Existe un cliente archivado con este nombre/i),
+    ).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Reactivar cliente" }));
+    expect(mockedInvoke).toHaveBeenCalledWith("set_customer_active", { id: 9, active: true });
+    expect(await screen.findByText("Ana Torres")).toBeInTheDocument();
+  });
 });
