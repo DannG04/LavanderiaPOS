@@ -21,7 +21,12 @@ pub const CODEPAGE_CP850: &[u8] = &[0x1B, 0x74, 0x02];
 /// `ESC p 0 25 250` — trigger RJ11 cash drawer on pin 2 (50 ms on / 500 ms off).
 pub const CASH_DRAWER_KICK: &[u8] = &[0x1B, 0x70, 0x00, 0x19, 0xFA];
 
-/// `GS V 66 3` — feed 3 lines and perform partial paper cut.
+/// Explicit trailing blank line feeds emitted before cutting so thermal printers
+/// (both auto-cutter and manual tear-bar models) advance ~20 mm past the last line
+/// without clipping footer text.
+pub const FEED_BEFORE_CUT: &[u8] = b"\n\n\n\n\n";
+
+/// `GS V 66 3` — advance to cutting position (+3 motion units) and perform partial paper cut.
 pub const PARTIAL_CUT: &[u8] = &[0x1D, 0x56, 0x42, 0x03];
 
 /// `GS v 0` raster header for the 200×200 px (25 bytes/row) monochrome logo.
@@ -257,6 +262,7 @@ impl TicketBuilder {
     }
 
     fn finish(mut self) -> RenderedTicket {
+        self.bytes.extend_from_slice(FEED_BEFORE_CUT);
         self.bytes.extend_from_slice(PARTIAL_CUT);
         RenderedTicket {
             bytes: self.bytes,
@@ -435,8 +441,13 @@ pub fn render_customer_ticket(
     b.rule('=');
     if !config.ticket_footer.is_empty() {
         b.center_text(&config.ticket_footer, false, SIZE_NORMAL);
+        b.blank();
     }
-    b.center_text("Conserve su ticket para recoger", false, SIZE_NORMAL);
+    if config.paper_width_mm <= 58 {
+        b.center_text("Conserve su ticket\npara recoger", true, SIZE_NORMAL);
+    } else {
+        b.center_text("Conserve su ticket para recoger", true, SIZE_NORMAL);
+    }
     b.finish()
 }
 
@@ -822,8 +833,9 @@ mod tests {
         let order = sample_order();
 
         let original = render_customer_ticket(&cfg, &order, false);
+        let expected_trailer = [FEED_BEFORE_CUT, PARTIAL_CUT].concat();
         assert!(original.bytes.starts_with(INIT));
-        assert!(original.bytes.ends_with(PARTIAL_CUT));
+        assert!(original.bytes.ends_with(&expected_trailer));
         assert_eq!(LOGO_RASTER_DATA.len(), 25 * 200);
         assert!(
             original
@@ -837,10 +849,56 @@ mod tests {
         assert!(original.preview.contains("$191.25"));
         assert!(original.preview.contains("$141.25"));
         assert!(original.preview.contains("Efectivo"));
+        assert!(original.preview.contains("Conserve su ticket para recoger"));
+        assert!(!original.preview.ends_with('\n'));
         assert!(!original.preview.contains("REIMPRESIÓN"));
+
+        let bold_reminder = [
+            ALIGN_CENTER,
+            BOLD_ON,
+            SIZE_NORMAL,
+            b"Conserve su ticket para recoger\n",
+            BOLD_OFF,
+            ALIGN_LEFT,
+        ]
+        .concat();
+        assert!(
+            original
+                .bytes
+                .windows(bold_reminder.len())
+                .any(|window| window == bold_reminder.as_slice())
+        );
 
         let reprinted = render_customer_ticket(&cfg, &order, true);
         assert!(reprinted.preview.contains("*** REIMPRESIÓN ***"));
+    }
+
+    #[test]
+    fn wraps_customer_pickup_reminder_cleanly_on_58mm_paper() {
+        let mut cfg = sample_config();
+        cfg.paper_width_mm = 58;
+        let order = sample_order();
+
+        let ticket = render_customer_ticket(&cfg, &order, false);
+        let expected_trailer = [FEED_BEFORE_CUT, PARTIAL_CUT].concat();
+        assert!(ticket.bytes.ends_with(&expected_trailer));
+        assert!(ticket.preview.contains("Conserve su ticket"));
+        assert!(ticket.preview.contains("para recoger"));
+        for line in ticket.preview.lines() {
+            assert!(
+                line.chars().count() <= 32,
+                "line exceeded 32 cols: '{line}'"
+            );
+        }
+        let reminder_line = ticket
+            .preview
+            .lines()
+            .find(|line| line.contains("Conserve su ticket"))
+            .expect("pickup reminder line should be present");
+        assert!(
+            reminder_line.trim().chars().count() <= 20,
+            "58mm pickup reminder should leave comfortable side margins: '{reminder_line}'"
+        );
     }
 
     #[test]
@@ -849,8 +907,9 @@ mod tests {
         let order = sample_order();
         let bag = render_bag_ticket(&cfg, &order, false);
 
+        let expected_trailer = [FEED_BEFORE_CUT, PARTIAL_CUT].concat();
         assert!(bag.bytes.starts_with(INIT));
-        assert!(bag.bytes.ends_with(PARTIAL_CUT));
+        assert!(bag.bytes.ends_with(&expected_trailer));
         assert!(bag.preview.contains("ETIQUETA DE BOLSA"));
         assert!(bag.preview.contains("ORD-0007"));
         assert!(bag.preview.contains("2.5 kg"));
@@ -912,8 +971,9 @@ mod tests {
         };
 
         let rendered = render_cash_closing_ticket(&cfg, &detail, false);
+        let expected_trailer = [FEED_BEFORE_CUT, PARTIAL_CUT].concat();
         assert!(rendered.bytes.starts_with(INIT));
-        assert!(rendered.bytes.ends_with(PARTIAL_CUT));
+        assert!(rendered.bytes.ends_with(&expected_trailer));
         assert!(rendered.preview.contains("CORTE DE CAJA"));
         assert!(rendered.preview.contains("CORTE-0003"));
         assert!(rendered.preview.contains("$1550.00"));
