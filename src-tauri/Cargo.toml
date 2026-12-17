@@ -1,6 +1,6 @@
 [package]
 name = "lavanderia-pos"
-version = "0.1.0"
+version = "0.1.1"
 description = "POS de escritorio para lavandería"
 authors = ["Lavandería POS"]
 edition = "2024"
